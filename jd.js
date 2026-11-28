@@ -330,14 +330,17 @@
      param: n 5 200 20 n | int               a slider: name, lowest, highest, start, label; "| int" for whole numbers
      x: -4 4                                 the x range (numbers or expressions); y: lo hi (else it fits the marks)
      xlabel: sample mean                     under the x axis
+     xticks: 1 Rice, 2 Dal, 3 Oil            named places on the x axis instead of numbers (value, then its name)
      data: 1, 1, 0, 1                        the data (a case may give its own); or a seeded sample with a "New sample" button:
      sample: bernoulli(p) | n=n              bernoulli(p) normal(mu, s) uniform(a, b) expon(l) binomial(m, p) poisson(l) randint(a, b) gamma(alpha, beta) choice(0:0.3, 1:0.7)
                                              and, to see a theorem by simulation: sumexp(n, beta) normalsq(s) ratio(1) gratio(alpha, beta) chisq(n)
+                                             sumgamma(n, alpha, beta) ssdev(n) geomphat(p, n)
      let: bound = 0.25 / (n * d^2)           a named value; the data give N, xbar, s2 (÷ N−1), v0 (÷ N), total, dmin, dmax, lbar (the mean of the logs)
      prop: S = x <= -1                       the share of the data with the condition (x is a data value)
      sum: T = k from 0 to n : binom(n, p, k) if abs(k/n - p) > d
      curve: normpdf(x, 0, 1) | color=1 label="Normal(0, 1)"            (also: from a to b, dashed, thin)
      bars: k from 0 to n : binom(n, p, k) | at=k/n hi=abs(k/n - p) > d color=1 hicolor=2 label="…" hilabel="…"
+                                             (base=expr: the bar stands on that height, so bars can be stacked; width=expr)
      area: normpdf(x, 0, 1) from -d to d | name=A color=3 label="…"    (A is its area, for read lines; hide: measured, not drawn)
      dots: | color=1 label="the data"        the data on the x axis, equal values stacked
      pmf: | color=1 label="…"                the data's share of each value, as bars
@@ -442,7 +445,7 @@
     return o;
   }
   const LIVE_SERIES = ['curve', 'bars', 'area', 'dots', 'pmf', 'hist', 'vline', 'hline', 'point', 'spikes', 'sumdist'];
-  const LIVE_ONE = ['x', 'y', 'xlabel', 'ylabel', 'data', 'sample'];
+  const LIVE_ONE = ['x', 'y', 'xlabel', 'ylabel', 'xticks', 'data', 'sample'];
   function liveParse(text) {
     const spec = { params: [], cases: [], common: [] };
     let cur = null;
@@ -486,6 +489,7 @@
         if (LIVE_ONE.includes(k)) {
           if (k === 'x' || k === 'y') { const t = head.split(/\s+/); if (t.length !== 2) throw new Error(k + ': needs two values'); one[k] = t.map(num); }
           else if (k === 'data') one.data = splitTop(head, ',').map(num);
+          else if (k === 'xticks') one.xticks = splitTop(head, ',').map(t => { const q = /^(\S+)\s+(.+)$/.exec(t.trim()); if (!q) throw new Error('xticks: needs "value label" pairs'); return [num(q[1]), q[2]]; });
           else if (k === 'sample') {
             const m = /^([a-z]+)\((.*)\)$/.exec(head); if (!m) throw new Error('cannot read the sample "' + head + '"');
             const args = m[1] === 'choice' ? splitTop(m[2], ',').map(t => t.split(':').map(num)) : splitTop(m[2], ',').map(num);
@@ -507,7 +511,7 @@
           if (!s.hide) series.push(s);
         } else if (k === 'bars') {
           const m = /^k from (.+?) to (.+?)\s*:\s*(.+)$/.exec(head); if (!m) throw new Error('cannot read "bars: ' + head + '"');
-          series.push({ k, a: num(m[1]), b: num(m[2]), f: num(m[3]), at: o.at ? num(o.at) : null, width: o.width ? num(o.width) : null,
+          series.push({ k, a: num(m[1]), b: num(m[2]), f: num(m[3]), at: o.at ? num(o.at) : null, width: o.width ? num(o.width) : null, base: o.base ? num(o.base) : null,
             hi: o.hi ? region(o.hi, names) : null, hicolor: o.hicolor == null ? 2 : +o.hicolor, hilabel: o.hilabel ? text(o.hilabel) : null, signed: !!o.signed, ...style });
         } else if (k === 'spikes' || k === 'sumdist') {
           const u = /^uniform\((.+)\)$/.exec(head);
@@ -553,6 +557,18 @@
       else if (sm.dist === 'sumexp') { let t = 0; for (let j = 0; j < Math.round(a[0]); j++) t += -Math.log(1 - r()) / a[1]; out.push(t); }
       else if (sm.dist === 'normalsq') { const z = a[0] * std(); out.push(z * z); }
       else if (sm.dist === 'ratio') out.push(std() / std());
+      else if (sm.dist === 'geomphat') {     // the estimate n ÷ (sum) from n Geometric(p) samples: one bootstrap value
+        const m = Math.max(1, Math.round(a[1])), lq = Math.log(1 - a[0]); let t = 0;
+        for (let j = 0; j < m; j++) t += Math.max(1, Math.ceil(Math.log(1 - r()) / lq));
+        out.push(m / t);
+      }
+      else if (sm.dist === 'sumgamma') { let t = 0; for (let j = 0; j < Math.round(a[0]); j++) t += gammaDraw(r, std, a[1]) / a[2]; out.push(t); }
+      else if (sm.dist === 'ssdev') {       // (n − 1)S² of n standard normal values: the sum of their squared distances from their own mean
+        const m = Math.max(2, Math.round(a[0])), z = []; let s0 = 0, ss = 0;
+        for (let j = 0; j < m; j++) { const q = std(); z.push(q); s0 += q; }
+        for (const q of z) ss += (q - s0 / m) * (q - s0 / m);
+        out.push(ss);
+      }
       else if (sm.dist === 'gratio') { const g1 = gammaDraw(r, std, a[0]), g2 = gammaDraw(r, std, a[1]); out.push(g1 / (g1 + g2)); }
       else if (sm.dist === 'chisq') { let t = 0; for (let j = 0; j < Math.round(a[0]); j++) { const z = std(); t += z * z; } out.push(t); }
       else if (sm.dist === 'randint') out.push(Math.round(a[0]) + Math.floor(r() * (Math.round(a[1]) - Math.round(a[0]) + 1)));
@@ -660,6 +676,8 @@
 
   REV.jdParse = parse;
   REV.jdCheck = check;
+  // what app/geo.js (```geo and ```rows figures) shares with this file
+  const KIT = (REV.jdKit = { FN, CONST, fields, splitTop, rng });
   if (typeof document === 'undefined') return;
 
   /* ---------------------------------------------------------------- the figure on the page */
@@ -1065,6 +1083,7 @@
     return out;
   }
   const LIVE_COL = ['--ink-3', '--accent', '--y', '--z', '--pick'], LIVE_FB = ['120,120,128', '70,85,212', '224,112,28', '19,145,127', '123,79,214'];
+  Object.assign(KIT, { esc, rgb, h, fmtv, niceTicks, LIVE_COL, LIVE_FB });
 
   function liveMount(fig) {
     let C;
@@ -1135,7 +1154,7 @@
           marks.push({ s, pts });
         } else if (s.k === 'bars') {
           const b = Math.round(s.b(v)), bars = [];
-          for (let k = Math.round(s.a(v)); k <= b; k++) { v.k = k; const y = s.f(v); bars.push({ x: s.at ? s.at(v) : k, y, hi: s.hi ? inside(s.hi, v) : false }); see(y); }
+          for (let k = Math.round(s.a(v)); k <= b; k++) { v.k = k; const y = s.f(v), y0 = s.base ? s.base(v) : 0; bars.push({ x: s.at ? s.at(v) : k, y, y0, hi: s.hi ? inside(s.hi, v) : false }); see(y0 + y); }
           marks.push({ s, bars, w: s.width ? s.width(v) : (bars.length > 1 ? Math.abs(bars[1].x - bars[0].x) : 1) * 0.84 });
         } else if (s.k === 'sumdist') {
           s.out.bars.forEach(q => see(q.y));
@@ -1176,10 +1195,10 @@
       }
       g.strokeStyle = 'rgba(' + ink + ',0.75)'; g.beginPath(); g.moveTo(l, axisY); g.lineTo(W - r, axisY); if (!flat) { g.moveTo(l, t - 4); g.lineTo(l, H - b); } g.stroke();
       g.fillStyle = 'rgb(' + ink + ')'; g.textAlign = 'center'; g.textBaseline = 'top';
-      for (const q of niceTicks(x0, x1, W < 380 ? 5 : 7)) { g.beginPath(); g.moveTo(X(q), H - b); g.lineTo(X(q), H - b + 4); g.stroke(); g.fillText(fmtv(q), X(q), H - b + 7); }
+      for (const [q, name] of (c.xticks ? c.xticks.map(([f, name]) => [f(v), name]) : niceTicks(x0, x1, W < 380 ? 5 : 7).map(q => [q, fmtv(q)]))) { g.beginPath(); g.moveTo(X(q), H - b); g.lineTo(X(q), H - b + 4); g.stroke(); g.fillText(name, X(q), H - b + 7); }
       if (c.xlabel) g.fillText(c.xlabel, l + (W - l - r) / 2, H - 16);
       g.save(); g.beginPath(); g.rect(l - 1, 0, W - l - r + 2, H - b + 1); g.clip();
-      const bar = (q, w, rgbS, alpha) => { const xa = X(q.x - w / 2), xb = X(q.x + w / 2), ya = Y(q.y); g.fillStyle = 'rgba(' + rgbS + ',' + alpha + ')'; g.fillRect(xa, Math.min(ya, base), Math.max(1, xb - xa), Math.abs(base - ya)); };
+      const bar = (q, w, rgbS, alpha) => { const xa = X(q.x - w / 2), xb = X(q.x + w / 2), ya = Y((q.y0 || 0) + q.y), yb = q.y0 ? Y(q.y0) : base; g.fillStyle = 'rgba(' + rgbS + ',' + alpha + ')'; g.fillRect(xa, Math.min(ya, yb), Math.max(1, xb - xa), Math.abs(yb - ya)); };
       for (const m of marks) {
         const s = m.s, rgbS = col[s.color] || col[1];
         if (s.k === 'area' && m.pts.length) {

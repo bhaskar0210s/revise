@@ -472,7 +472,10 @@
       body.append(steps, side);
       body.classList.add('has-jd');
     }
-    (REV.jdMount ? Promise.resolve() : script('jd.js')).then(() => figs.forEach(f => REV.jdMount(f))).catch(() => {});
+    // ```geo and ```rows figures (vectors, planes, row reductions) are drawn by geo.js, which needs jd.js first
+    const geo = f => f.hasAttribute('data-geo') || f.hasAttribute('data-rows');
+    (REV.jdMount ? Promise.resolve() : script('jd.js')).then(() => (figs.some(geo) && !REV.geoMount ? script('geo.js') : null))
+      .then(() => figs.forEach(f => (geo(f) ? REV.geoMount(f) : REV.jdMount(f)))).catch(() => {});
   }
   function scrollToSection(id, jump) {
     const el = document.getElementById(id);
