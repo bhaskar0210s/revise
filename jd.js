@@ -351,7 +351,8 @@
                                              density; T: the probability of the highlighted bars); or uniform(-1, 1) | grid=0.04
      dat(k) in an expression is the k-th value of the data (k from 1)
      vline: xbar | color=2 label="mean {xbar}" dashed      (hline: the same across; point: x, y | …)
-     read: Chebyshev's bound | bound | exact=0.1           a line under the picture: text = value (exact: checked by the build)
+     read: Chebyshev's bound | bound | exact=0.1           a line under the picture: text = value (exact: checked by the build;
+                                             maybe: the value may not exist for some sliders, and is then "no value")
      check: normcdf(1.96) ~ 0.975            the build stops if the two differ
      case: Sampling 2                        a button; the lines after it belong to this case
      ```
@@ -436,7 +437,7 @@
       let m, rest = part;
       // name="quoted text", name=expression (to the next " name=" or the end), or a bare word
       while (rest.trim()) {
-        m = /^\s*([a-z]+)=("[^"]*")\s*/i.exec(rest) || /^\s*([a-z]+)=(.*?)(?=\s+[a-z]+=|\s+(?:dashed|thin|int|hide|pct|std|raw|signed|avg)\b|$)\s*/i.exec(rest) || /^\s*([a-z]+)\s*/i.exec(rest);
+        m = /^\s*([a-z]+)=("[^"]*")\s*/i.exec(rest) || /^\s*([a-z]+)=(.*?)(?=\s+[a-z]+=|\s+(?:dashed|thin|int|hide|pct|std|raw|signed|avg|maybe)\b|$)\s*/i.exec(rest) || /^\s*([a-z]+)\s*/i.exec(rest);
         if (!m) throw new Error('cannot read the option "' + rest + '"');
         o[m[1]] = m[2] == null ? true : m[2].replace(/^"|"$/g, '');
         rest = rest.slice(m[0].length);
@@ -501,7 +502,7 @@
           const m = /^([A-Za-z_]\w*)\s*=\s*k from (.+?) to (.+?)\s*:\s*(.+?)(?:\s+if\s+(.+))?$/.exec(val);
           if (!m) throw new Error('cannot read "sum: ' + val + '"');
           steps.push({ k, name: m[1], a: num(m[2]), b: num(m[3]), f: num(m[4]), cond: m[5] ? region(m[5], names) : null });
-        } else if (k === 'read') reads.push({ text: text(head), f: parts[1] ? num(parts[1]) : null, exact: o.exact ? num(o.exact) : null, pct: !!o.pct });
+        } else if (k === 'read') reads.push({ text: text(head), f: parts[1] ? num(parts[1]) : null, exact: o.exact ? num(o.exact) : null, pct: !!o.pct, maybe: !!o.maybe });
         else if (k === 'check') { const t = head.split('~'); if (t.length !== 2) throw new Error('check: needs a ~ b'); checks.push({ a: num(t[0]), b: num(t[1]), src: head, tol: o.tol ? +o.tol : 1e-3 }); }
         else if (k === 'curve' || k === 'area') {
           const m = /^(.+?)(?:\s+from\s+(.+?)\s+to\s+(.+))?$/.exec(head);
@@ -653,7 +654,7 @@
           for (const rd of c.reads) {
             if (!rd.f) continue;
             const got = rd.f(v), name = liveText(rd.text, v, x => String(+x.toFixed(4)));
-            if (!isFinite(got)) errs.push(tag + '"' + name + '" is not a number' + at);
+            if (!isFinite(got)) { if (!rd.maybe) errs.push(tag + '"' + name + '" is not a number' + at + ' (maybe: it may have none, and the page then says "no value")'); continue; }
             if (rd.exact) { const want = rd.exact(v); if (Math.abs(got - want) > 2e-3 * Math.max(1e-9, Math.abs(want)) + 1e-12) errs.push(tag + '"' + name + '" is ' + got + ' but exact says ' + want + at); }
           }
           if (!ti) for (const ch of c.checks) { const a = ch.a(v), b = ch.b(v); if (!(Math.abs(a - b) <= ch.tol * Math.max(1e-9, Math.abs(b)) + 1e-12)) errs.push(tag + 'check ' + ch.src + ': ' + a + ' against ' + b); }
@@ -1130,7 +1131,7 @@
       key.innerHTML = items.join(''); key.hidden = !items.length;
       cv.classList.toggle('flat', c.series.every(s => s.k === 'dots' || s.k === 'vline'));   // only dots on a line: a low picture
       // "text = value"; a text that ends with a colon is followed by the value alone
-      read.innerHTML = c.reads.map(r => { const t = liveText(r.text, v, fmtv); return '<p>' + esc(t) + (r.f ? (/:$/.test(t) ? ' ' : ' = ') + '<b>' + (r.pct ? fmtv(100 * r.f(v)) + '%' : fmtv(r.f(v))) + '</b>' : '') + '</p>'; }).join('');
+      read.innerHTML = c.reads.map(r => { const t = liveText(r.text, v, fmtv); return '<p>' + esc(t) + (r.f ? (/:$/.test(t) ? ' ' : ' = ') + '<b>' + (r.pct ? fmtv(100 * r.f(v)) + '%' : r.maybe && !isFinite(r.f(v)) ? 'no value' : fmtv(r.f(v))) + '</b>' : '') + '</p>'; }).join('');
       draw();
     }
 

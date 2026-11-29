@@ -28,7 +28,8 @@
    surface: x^2 + y^2 | mesh=22 where=x^2+y^2<4       z = f(x, y) over the view (3D)
    level: x^2 + y^2 = 4                    a level curve f(x, y) = c (2D)
    text: (1, 1) | tag="ker f"              words at a place
-   read: f(v) | A*v | exact=(6, 1)         a line under the picture: text = value (exact: checked by the build)
+   read: f(v) | A*v | exact=(6, 1)         a line under the picture: text = value (exact: checked by the build;
+                                           maybe: the value may not exist for some sliders, and is then "no value")
    check: det(A) ~ -5                      the build stops if the two differ (numbers, vectors or matrices; | tol=)
    case: Standard basis                    a button; the lines after it belong to this case
    ```
@@ -229,7 +230,7 @@
     if (!spec.cases.length) spec.cases.push({ name: '', lines: [] });
     return spec;
   }
-  const BARE = 'dashed|thin|thick|drop|free|nogrid|noaxes|nofill|closed|int|pct|nohead';
+  const BARE = 'dashed|thin|thick|drop|free|nogrid|noaxes|nofill|closed|int|pct|nohead|maybe';
   const OPT_EXPR = new RegExp('^\\s*([a-z]+)=(.*?)(?=\\s+[a-z]+=|\\s+(?:' + BARE + ')\\b|$)\\s*', 'i');
   function opts(parts) {
     const o = {};
@@ -313,7 +314,7 @@
           if (t.length !== 4 && t.length !== 6) fail('view: needs 4 numbers (a plane) or 6 (a space)');
           pan().view = t.map(ex); Object.assign(pan().o, o);
         } else if (k === 'axes') pan().axes = head.split(/\s+/);
-        else if (k === 'read') reads.push({ text: text(head), f: parts[1] ? ex(parts[1]) : null, exact: o.exact ? ex(o.exact) : null, pct: !!o.pct });
+        else if (k === 'read') reads.push({ text: text(head), f: parts[1] ? ex(parts[1]) : null, exact: o.exact ? ex(o.exact) : null, pct: !!o.pct, maybe: !!o.maybe });
         else if (k === 'check') { const t = head.split('~'); if (t.length !== 2) fail('check: needs a ~ b'); checks.push({ a: ex(t[0]), b: ex(t[1]), src: head, tol: o.tol ? +o.tol : 1e-3 }); }
         else pan().marks.push(mark(k, head, o));
       }
@@ -550,7 +551,7 @@
           for (const rd of c.reads) {
             if (!rd.f) continue;
             const got = rd.f(v), name = textOf(rd.text, v);
-            if ((isA(got) ? got.flat() : [got]).some(x => typeof x !== 'number' || !isFinite(x))) errs.push(tag + '"' + name + '" has no value' + at);
+            if ((isA(got) ? got.flat() : [got]).some(x => typeof x !== 'number' || !isFinite(x))) { if (!rd.maybe) errs.push(tag + '"' + name + '" has no value' + at + ' (maybe: it may have none, and the page then says "no value")'); }
             else if (rd.exact) { const want = rd.exact(v); if (!near(got, want, 2e-3)) errs.push(tag + '"' + name + '" is ' + showV(got) + ' but exact says ' + showV(want) + at); }
           }
           if (!ti) for (const ch of c.checks) { const a = ch.a(v), b = ch.b(v); if (!near(a, b, ch.tol)) errs.push(tag + 'check ' + ch.src + ': ' + showV(a) + ' against ' + showV(b)); }
@@ -853,7 +854,7 @@
         items.push('<li><i class="k-c' + m.color + shape + '"></i><span>' + esc(t) + '</span></li>');
       }
       key.innerHTML = items.join(''); key.hidden = !items.length;
-      read.innerHTML = c.reads.map(r => { const t = textOf(r.text, v); return '<p>' + esc(t) + (r.f ? (/:$/.test(t) ? ' ' : ' = ') + '<b>' + (r.pct ? fmtq(100 * r.f(v)) + '%' : esc(fmtq(r.f(v)))) + '</b>' : '') + '</p>'; }).join('');
+      read.innerHTML = c.reads.map(r => { const t = textOf(r.text, v); return '<p>' + esc(t) + (r.f ? (/:$/.test(t) ? ' ' : ' = ') + '<b>' + (r.pct ? fmtq(100 * r.f(v)) + '%' : r.maybe && fmtq(r.f(v)) === '—' ? 'no value' : esc(fmtq(r.f(v)))) + '</b>' : '') + '</p>'; }).join('');
       draw();
     }
 
