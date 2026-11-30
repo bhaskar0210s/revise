@@ -1,6 +1,6 @@
 /* Revise: offline support. The first visit stores every file of the site; after that it opens without a network.
    A new version has a new cache name: its files are fetched once and the old ones deleted. */
-const CACHE = 'revise-25fa7e3a5b2c';
+const CACHE = 'revise-3d154a678ad4';
 const FILES = [
  "./",
  "app.css",
