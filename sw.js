@@ -1,6 +1,6 @@
 /* Revise: offline support. The first visit stores every file of the site; after that it opens without a network.
    A new version has a new cache name: its files are fetched once and the old ones deleted. */
-const CACHE = 'revise-3d154a678ad4';
+const CACHE = 'revise-e2732bc62016';
 const FILES = [
  "./",
  "app.css",
@@ -160,8 +160,10 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const req = e.request;
-  // the private copy's local server answers /api/: never from the cache
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin || new URL(req.url).pathname.includes('/api/')) return;
+  // the private copy's local server answers /api/: never from the cache. A recording (audio/) comes from the network:
+  // a phone asks for it in pieces (range requests), which a cached copy cannot answer
+  const p = new URL(req.url).pathname;
+  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin || p.includes('/api/') || p.includes('/audio/')) return;
   e.respondWith(caches.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req).then(res => {
     if (res.ok && res.type === 'basic') {
       const copy = res.clone();
