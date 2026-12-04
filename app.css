@@ -704,8 +704,3 @@ figure.jd figcaption { margin-top: 8px; color: var(--ink-3); font-size: .86em; l
 .lk-outcomes { display: flex; flex-wrap: wrap; gap: 6px; }
 .lk-outcome { display: inline-flex; gap: 2px; padding: 4px 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg-elev); }
 .lk-outcome.hi { border-color: var(--pick); background: var(--pick-soft); }
-
-/* the notes read aloud: a full-width player */
-.listen { margin: .8em 0 1.2em; padding: .6em .7em; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg-elev); }
-.listen-k { display: block; margin-bottom: .45em; font-size: .9em; color: var(--ink-2); }
-.listen audio { display: block; width: 100%; }
