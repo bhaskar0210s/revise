@@ -1,6 +1,6 @@
 /* Revise: offline support. The first visit stores every file of the site; after that it opens without a network.
    A new version has a new cache name: its files are fetched once and the old ones deleted. */
-const CACHE = 'revise-3d154a678ad4';
+const CACHE = 'revise-c35d40b51748';
 const FILES = [
  "./",
  "app.css",
@@ -43,6 +43,7 @@ const FILES = [
  "p/english1-w12.js",
  "p/english2-all.js",
  "p/english2-s1-4.js",
+ "p/english2-s5-8.js",
  "p/english2-w01.js",
  "p/english2-w02.js",
  "p/english2-w03.js",
@@ -70,6 +71,7 @@ const FILES = [
  "p/maths1-w12.js",
  "p/maths2-all.js",
  "p/maths2-s1-4.js",
+ "p/maths2-s5-8.js",
  "p/maths2-w01.js",
  "p/maths2-w02.js",
  "p/maths2-w03.js",
@@ -84,6 +86,7 @@ const FILES = [
  "p/python-all.js",
  "p/python-s1-4.js",
  "p/python-s1-5.js",
+ "p/python-s5-8.js",
  "p/python-w01.js",
  "p/python-w02.js",
  "p/python-w03.js",
@@ -95,6 +98,7 @@ const FILES = [
  "p/python-w09.js",
  "p/python-w10.js",
  "p/python-w11.js",
+ "p/python-w12.js",
  "p/stats1-all.js",
  "p/stats1-w01.js",
  "p/stats1-w02.js",
@@ -110,6 +114,7 @@ const FILES = [
  "p/stats1-w12.js",
  "p/stats2-all.js",
  "p/stats2-s1-4.js",
+ "p/stats2-s5-8.js",
  "p/stats2-w01.js",
  "p/stats2-w02.js",
  "p/stats2-w03.js",

@@ -35,6 +35,8 @@
    ```
    Colours as in ```live: 1 blue (the accent), 2 orange, 3 green, 4 purple, 0 grey. Text in label="…", tag="…" and read
    lines may hold {expr}: its value. The names x, y, z, t, s and k are taken (surfaces, curves and equations use them).
+   Maths in any words (labels, tags, read lines, sliders, cases, panels, axes, vars, names) is LaTeX between $ and $:
+   tag="$e_1$", label="$A\mathbf{v} = \val{A*v}$" (\val{expr} inside the maths: a matrix comes out as a matrix).
 
    ```rows     a row reduction, or a matrix product, to step through, with exact fractions
    matrix: 1 2 0 3; 2 3 0 3; 1 1 1 2       the rows, separated by ";"
@@ -208,7 +210,13 @@
     const a = Math.abs(x);
     return (x < 0 ? '−' : '') + String(+a.toFixed(a >= 100 ? 1 : 3));
   }
-  const textOf = (parts, v) => parts.map((t, i) => (i % 2 ? fmtq(t(v)) : t)).join('');
+  // the same inside maths ($…$ in a label): −3 → -3, 1/3 → \frac{1}{3}, a matrix in brackets
+  function texq(x) {
+    if (isA(x)) return isM(x) ? '\\begin{bmatrix}' + x.map(r => r.map(texq).join(' & ')).join(' \\\\ ') + '\\end{bmatrix}' : '(' + x.map(texq).join(', ') + ')';
+    const t = fmtq(x);
+    return t === '—' ? '\\text{—}' : t.replace('−', '-').replace(/^(-?)(\d+)\/(\d+)$/, '$1\\frac{$2}{$3}');
+  }
+  const textOf = (parts, v) => KIT.liveFill(parts, v, fmtq, texq);
 
   /* ---------------------------------------------------------------- the block's text */
   const MARKS = ['vec', 'point', 'seg', 'path', 'poly', 'para', 'solid', 'line', 'plane', 'span', 'grid', 'arc', 'curve', 'surface', 'level', 'text'];
@@ -246,6 +254,8 @@
     return o;
   }
   const RESERVED = ['x', 'y', 'z', 't', 's', 'k'];
+  // names separated by spaces, a $…$ kept whole: "$x_1$ $\\langle u, v\\rangle$"
+  const words = s => String(s || '').match(/\$[^$]*\$|\S+/g) || [];
   const taken = name => RESERVED.includes(name) || name in CONST || name in FN || name in VFN;
 
   function geoPrep(spec) {
@@ -264,7 +274,7 @@
         names.push(m[1]);
       }
       const ex = s => compileV(String(s).trim(), names);
-      const text = s => String(s).split(/\{([^}]*)\}/).map((t, i) => (i % 2 ? ex(t) : t));
+      const text = s => KIT.liveSplit(s, ex);     // "u = {u}", "$A\\mathbf{u} = \\val{A*u}$"
       const panels = [], lets = [], reads = [], checks = [];
       let cur = null;
       const mk = title => { const p = { title, view: null, marks: [], axes: null, o: {} }; panels.push(p); return p; };
@@ -313,14 +323,14 @@
           const t = head.split(/\s+/);
           if (t.length !== 4 && t.length !== 6) fail('view: needs 4 numbers (a plane) or 6 (a space)');
           pan().view = t.map(ex); Object.assign(pan().o, o);
-        } else if (k === 'axes') pan().axes = head.split(/\s+/);
+        } else if (k === 'axes') pan().axes = words(head);
         else if (k === 'read') reads.push({ text: text(head), f: parts[1] ? ex(parts[1]) : null, exact: o.exact ? ex(o.exact) : null, pct: !!o.pct, maybe: !!o.maybe });
         else if (k === 'check') { const t = head.split('~'); if (t.length !== 2) fail('check: needs a ~ b'); checks.push({ a: ex(t[0]), b: ex(t[1]), src: head, tol: o.tol ? +o.tol : 1e-3 }); }
         else pan().marks.push(mark(k, head, o));
       }
       if (!panels.length) fail('the figure has nothing to draw');
       const src = lines.map(q => q[1]).join('\n');
-      return { name: c.name || '', panels, lets, reads, checks, uses: params.filter(p => new RegExp('\\b' + p.name + '\\b').test(src)).map(p => p.name) };
+      return { name: c.name || '', panels, lets, reads, checks, uses: params.filter(p => new RegExp('\\b' + p.name + '\\b').test(KIT.noTex(src))).map(p => p.name) };
     });
     return { params, cases };
   }
@@ -673,7 +683,7 @@
         if (A[0].length !== B.length) fail('the product needs as many columns in the first matrix (' + A[0].length + ') as rows in the second (' + B.length + ')');
         const P = A.map(r => B[0].map((_, j) => r.reduce((s, x, k) => qAdd(s, qMul(x, B[k][j])), Q0)));
         if (get('expect') && !mEq(P, mParse(get('expect'), 'expect'))) errs.push('the product is ' + mStr(P) + ', but expect says ' + get('expect'));
-        return { name, kind: 'product', A, B, P, names: (get('names') || '').split(/\s+/).filter(Boolean), errs };
+        return { name, kind: 'product', A, B, P, names: words(get('names')), errs };
       }
       if (!get('matrix')) fail('a rows figure needs a matrix: or a product: line');
       const M0 = mParse(get('matrix'), 'matrix'), m = M0.length, n = M0[0].length, aug = +(get('aug') || 0), nc = n - aug;
@@ -729,7 +739,7 @@
         consistent = !E.R.some(r => lead(r, nc) < 0 && !qZero(r[nc]));
         if (consistent) { solution = new Array(nc).fill(Q0); E.piv.forEach((p, r) => { solution[p] = E.R[r][nc]; }); }
       }
-      const vars = (get('vars') || '').split(/\s+/).filter(Boolean);
+      const vars = words(get('vars'));
       for (let j = vars.length; j < nc; j++) vars.push('x' + subn(j + 1));
       const homog = aug > 0 && M0.every(r => r.slice(nc).every(qZero));
       return { name, kind: 'reduce', steps, aug, nc, m, n, homog, hasCol, piv: E.piv, rank: E.rank, free, basis, shown: given.length ? given : basis, form, vars, solution, consistent, errs };
@@ -745,8 +755,12 @@
   if (typeof document === 'undefined') return;
 
   /* ================================================================ the figures on the page */
-  const esc = KIT.esc, rgb = KIT.rgb, h = KIT.h, COL = KIT.LIVE_COL, FB = KIT.LIVE_FB;
+  const esc = KIT.esc, rgb = KIT.rgb, h = KIT.h, COL = KIT.LIVE_COL, FB = KIT.LIVE_FB, mathHtml = KIT.mathHtml, kx = KIT.kx;
   const rgba = (c, a) => 'rgba(' + c + ',' + a + ')';
+  // a row reduction's own maths (R₂ − 2 R₁, (1 − 2 × 3, 2/3), −1/2) as TeX, to typeset
+  const uniTex = s => String(s).replace(/([RC])([₀-₉]+)/g, (_, L, d) => L + '_{' + [...d].map(ch => '₀₁₂₃₄₅₆₇₈₉'.indexOf(ch)).join('') + '}')
+    .replace(/(\d+)\/(\d+)/g, '\\frac{$1}{$2}').replace(/−/g, '-').replace(/×/g, '\\times ').replace(/÷/g, '\\div ').replace(/↔/g, '\\leftrightarrow ');
+  const qk = x => (typeof x === 'string' ? esc(x) : kx(uniTex(qStr(x))));          // a matrix entry, typeset
   function size(c) {
     const d = window.devicePixelRatio || 1, W = c.clientWidth, H = c.clientHeight;
     if (c.width !== Math.round(W * d) || c.height !== Math.round(H * d)) { c.width = Math.round(W * d); c.height = Math.round(H * d); }
@@ -800,13 +814,14 @@
     read.setAttribute('aria-live', 'polite');
     [cases, pans, key, read, ctrl].filter(Boolean).forEach(k => fig.insertBefore(k, cap || null));
     if (cases) C.cases.forEach((c, i) => {
-      const b = h('button', null, c.name); b.type = 'button';
+      const b = h('button'); b.type = 'button'; b.innerHTML = mathHtml(c.name);
       b.addEventListener('click', () => { S.k = i; update(); });
       cases.append(b);
     });
     const show = (p, x) => (p.int ? String(Math.round(x)) : fmtq(+x.toFixed(4)));
     C.params.forEach(p => {
-      const l = h('label'), t = h('span', null, p.label), r = h('input'), o = h('output', null, show(p, p.v));
+      const l = h('label'), t = h('span'), r = h('input'), o = h('output', null, show(p, p.v));
+      t.innerHTML = mathHtml(p.label);
       Object.assign(r, { type: 'range', min: p.lo, max: p.hi, step: p.int ? 1 : p.step || (p.hi - p.lo) / 200, value: p.v });
       r.addEventListener('input', () => { vals[p.name] = p.int ? Math.round(+r.value) : +r.value; o.textContent = show(p, vals[p.name]); update(); });
       l.append(t, r, o); l.dataset.p = p.name; ctrl.append(l);
@@ -833,11 +848,12 @@
         S.sig = sig; pans.textContent = ''; canv = [];
         st.panels.forEach(p => {
           const box = h('div', 'geo-pan'), cv = h('canvas', p.dim === 3 ? 'geo-3d' : 'geo-2d');
-          if (p.p.title) box.append(h('p', 'geo-t', p.p.title));
+          if (p.p.title) { const tt = h('p', 'geo-t'); tt.innerHTML = mathHtml(p.p.title); box.append(tt); }
           cv.style.aspectRatio = p.dim === 3 ? '1 / 0.92' : String(Math.max(0.6, Math.min(2.4, (p.view[1] - p.view[0]) / (p.view[3] - p.view[2]))));
           cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', (p.p.title ? p.p.title + ': ' : '') + (fig.getAttribute('aria-label') || 'A figure'));
           if (p.dim === 3) { cv.tabIndex = 0; turn(cv); }
           box.append(cv); pans.append(box); canv.push(cv);
+          cv.place = KIT.texLayer(cv);       // its words (tags, the axes' names), typeset over it
         });
         pans.classList.toggle('two', st.panels.length > 1);
       }
@@ -851,10 +867,14 @@
         if (seen.has(id)) continue;
         seen.add(id);
         const shape = ['vec', 'seg', 'path', 'line', 'arc', 'curve', 'level'].includes(m.k) || (m.k === 'span' && m.pts.length === 1) ? ' k-line' + (m.dashed ? ' k-dash' : '') : m.k === 'point' ? ' k-dot' : '';
-        items.push('<li><i class="k-c' + m.color + shape + '"></i><span>' + esc(t) + '</span></li>');
+        items.push('<li><i class="k-c' + m.color + shape + '"></i><span>' + mathHtml(t) + '</span></li>');
       }
       key.innerHTML = items.join(''); key.hidden = !items.length;
-      read.innerHTML = c.reads.map(r => { const t = textOf(r.text, v); return '<p>' + esc(t) + (r.f ? (/:$/.test(t) ? ' ' : ' = ') + '<b>' + (r.pct ? fmtq(100 * r.f(v)) + '%' : r.maybe && fmtq(r.f(v)) === '—' ? 'no value' : esc(fmtq(r.f(v)))) + '</b>' : '') + '</p>'; }).join('');
+      // "text = value": a matrix as a matrix (typeset), a number or a vector in bold
+      read.innerHTML = c.reads.map(r => {
+        const t = textOf(r.text, v), val = r.f ? r.f(v) : null;
+        return '<p>' + mathHtml(t) + (r.f ? (/:$/.test(t) ? ' ' : ' = ') + (isM(val) && fmtq(val).indexOf('—') < 0 ? kx(texq(val)) : '<b>' + (r.pct ? fmtq(100 * val) + '%' : r.maybe && fmtq(val) === '—' ? 'no value' : esc(fmtq(val))) + '</b>') : '') + '</p>';
+      }).join('');
       draw();
     }
 
@@ -868,14 +888,13 @@
     }
     const lw = q => (q.thick ? 3.2 : q.thin ? 1.2 : 2.2);
     // words at a place, with a halo of the background so that they stay readable over lines
+    // (they go on the canvas's layer of HTML, typeset: TL is the list for the canvas being drawn, placed at its end)
+    let TL = [];
     function words(g, s, x, y, colour, bg, font, W, H, align) {
-      g.font = '600 12.5px ' + font; g.textBaseline = 'middle';
-      const w = g.measureText(s).width;
-      let left = align === 'left' ? x : align === 'right' ? x - w : x - w / 2;
-      left = Math.max(3, Math.min(W - w - 3, left)); y = Math.max(9, Math.min(H - 9, y));
-      g.textAlign = 'left'; g.lineJoin = 'round'; g.lineWidth = 3.5; g.strokeStyle = bg; g.setLineDash([]);
-      g.strokeText(s, left, y); g.fillStyle = colour; g.fillText(s, left, y);
+      TL.push({ s, x, y, c: colour, ax: align === 'left' ? 0 : align === 'right' ? 1 : 0.5 });
     }
+    // an axis's name: as written ($x_1$), a single letter in italics as maths
+    const axName = s => (/\$/.test(s) || !/^[A-Za-z]$/.test(s) ? s : '$' + s + '$');
     function head(g, ax, ay, bx, by, sizePx) {       // an arrow head at (bx, by), pointing away from (ax, ay)
       const dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy);
       if (l < 1e-6) return;
@@ -889,6 +908,7 @@
     /* ---- a plane */
     function draw2(cv, P, col, font, bg) {
       const [W, H] = size(cv), g = cv.getContext('2d'), [x0, x1, y0, y1] = P.view, mg = 16, ink = col[0], o = P.p.o;
+      TL = [];
       const s = Math.min((W - 2 * mg) / (x1 - x0), (H - 2 * mg) / (y1 - y0));
       const ox = (W - s * (x1 - x0)) / 2, oy = (H - s * (y1 - y0)) / 2;
       const X = x => ox + (x - x0) * s, Y = y => H - oy - (y - y0) * s;
@@ -936,8 +956,8 @@
         g.textAlign = 'right'; g.textBaseline = 'middle';
         yt.forEach(t => { if ((cross && Math.abs(t) < 1e-9) || Math.round(t / stp) % every) return; g.fillText(tnum(t), Math.max(14, X(axx) - 5), Y(t)); });
         const nm = P.p.axes || ['x', 'y'];
-        g.font = 'italic 12.5px ' + font; g.textAlign = 'right'; g.textBaseline = 'bottom'; g.fillText(nm[0], X(x1) + 12, Y(axy) - 4);
-        g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(nm[1] || 'y', X(axx) + 6, Y(y1) - 12);
+        TL.push({ s: axName(nm[0]), x: X(x1) + 12, y: Y(axy) - 4, ax: 1, ay: 1, c: 'rgb(' + ink + ')', cls: 'tl' },
+          { s: axName(nm[1] || 'y'), x: X(axx) + 6, y: Y(y1) - 12, ax: 0, ay: 0, c: 'rgb(' + ink + ')', cls: 'tl' });
       }
       for (const q of pr) {
         if (!q.tag) continue;
@@ -948,11 +968,13 @@
         else if (q.t === 'seg') words(g, q.tag, X((q.a[0] + q.b[0]) / 2), Y((q.a[1] + q.b[1]) / 2) - 10, c, bg, font, W, H);
         else if (q.t === 'poly') { const m = q.pts.reduce((a, p) => [a[0] + p[0] / q.pts.length, a[1] + p[1] / q.pts.length], [0, 0]); words(g, q.tag, X(m[0]), Y(m[1]), c, bg, font, W, H); }
       }
+      cv.place(TL, W, H, bg);
     }
 
     /* ---- a space: everything is cut into small pieces, sorted from far to near, and painted in that order */
     function draw3(cv, P, col, font, bg) {
       const [W, H] = size(cv), g = cv.getContext('2d'), B = P.view, ink = col[0], o = P.p.o;
+      TL = [];
       const ext = [B[1] - B[0], B[3] - B[2], B[5] - B[4]], mid = [(B[0] + B[1]) / 2, (B[2] + B[3]) / 2, (B[4] + B[5]) / 2], L = Math.max(ext[0], ext[1], ext[2]);
       const nrm = o.free ? [ext[0], ext[1], ext[2] / 0.72] : [L, L, L];          // free: every axis fills the box, the height a little less
       const R = Math.hypot(ext[0] / nrm[0], ext[1] / nrm[1], ext[2] / nrm[2]) / 2;
@@ -1028,9 +1050,11 @@
       g.lineCap = 'round'; g.lineJoin = 'round'; g.setLineDash([]);
       items.sort((a, b) => a.d - b.d).forEach(it => it.f());
       for (const t of labels) {
-        if (t.small || t.it) { g.font = (t.it ? 'italic 12.5px ' : '10.5px ') + font; g.fillStyle = t.c; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t.s, t.p[0] + (t.dx || 0), t.p[1] + (t.dy || 0)); }
+        if (t.small) { g.font = '10.5px ' + font; g.fillStyle = t.c; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t.s, t.p[0] + (t.dx || 0), t.p[1] + (t.dy || 0)); }
+        else if (t.it) TL.push({ s: axName(t.s), x: t.p[0] + (t.dx || 0), y: t.p[1] + (t.dy || 0), c: t.c, cls: 'tl' });
         else words(g, t.s, t.p[0] + (t.dx || 0), t.p[1] + (t.dy || 0), t.c, bg, font, W, H, t.left ? 'left' : null);
       }
+      cv.place(TL, W, H, bg);
     }
 
     /* ---- turning a space */
@@ -1078,7 +1102,7 @@
     wrap.setAttribute('role', 'img');
     [cases, wrap, say, key, read, btns].filter(Boolean).forEach(k => fig.insertBefore(k, cap || null));
     if (cases) C.cases.forEach((c, i) => {
-      const b = h('button', null, c.name); b.type = 'button';
+      const b = h('button'); b.type = 'button'; b.innerHTML = mathHtml(c.name);
       b.addEventListener('click', () => { S.k = i; S.i = 0; update(); });
       cases.append(b);
     });
@@ -1092,8 +1116,8 @@
     const grid = (M, cls, title) => {
       const box = h('div', 'rw-box'), g = h('div', 'rw-mat');
       g.style.gridTemplateColumns = 'repeat(' + M[0].length + ', auto)';
-      M.forEach((r, i) => r.forEach((x, j) => { const cell = h('span', cls(i, j) || null, typeof x === 'string' ? x : qStr(x)); g.append(cell); }));
-      if (title != null) box.append(h('p', 'geo-t', title || '\u00a0'));
+      M.forEach((r, i) => r.forEach((x, j) => { const cell = h('span', cls(i, j) || null); cell.innerHTML = qk(x); g.append(cell); }));
+      if (title != null) { const tt = h('p', 'geo-t'); tt.innerHTML = title ? mathHtml(title) : '\u00a0'; box.append(tt); }
       box.append(g);
       return box;
     };
@@ -1114,7 +1138,7 @@
       wrap.setAttribute('aria-label', 'The matrix after step ' + S.i + ': ' + mStr(M));
       if (!n) say.innerHTML = '<p>The matrix is already in ' + (c.form === 2 ? 'reduced row echelon form' : 'row echelon form') + '.</p>';
       else if (!S.i) say.innerHTML = '<p>The matrix' + (c.aug > 1 && startsI(c) ? ', with the identity matrix after the bar: reduce the left part to the identity, and the right part becomes the inverse' : c.aug > 1 ? ', with ' + c.aug + ' right-hand sides after the bar: one reduction solves for all of them' : c.aug ? ', with the right-hand side after the bar' : '') + '. Press <b>Next</b> for the first ' + (c.steps[1] && c.steps[1].ops[0].col ? 'column' : 'row') + ' operation.</p>';
-      else say.innerHTML = st.ops.map((op, k) => { const t = opText(op); return '<p><b>' + esc(t[0]) + '</b>: ' + esc(t[1]) + '.' + (st.detail[k] ? ' New ' + (op.col ? 'column ' : 'row ') + (op.i + 1) + ': ' + esc(st.detail[k]) + ' = (' + esc((op.col ? M.map(r => r[op.i]) : M[op.i]).map(qStr).join(', ')) + ')' : '') + '</p>'; }).join('');
+      else say.innerHTML = st.ops.map((op, k) => { const t = opText(op); return '<p><b>' + kx(uniTex(t[0])) + '</b>: ' + esc(t[1]) + '.' + (st.detail[k] ? ' New ' + (op.col ? 'column ' : 'row ') + (op.i + 1) + ': ' + kx(uniTex(st.detail[k] + ' = (' + (op.col ? M.map(r => r[op.i]) : M[op.i]).map(qStr).join(', ') + ')')) : '') + '</p>'; }).join('');
       key.hidden = !(done && c.form) || plain;
       if (done && plain) {
         const isI = M.every((r, i) => r.slice(0, c.nc).every((x, j) => qEq(x, i === j ? Q1 : Q0)));
@@ -1122,16 +1146,16 @@
           : '<p>The left part is now the identity matrix, so each column on the right is the <b>solution</b> for the column that stood there at the start.</p>')
           : c.hasCol ? '<p>Row and column operations do not change the rank. ' + (M.every((r, i) => r.every((x, j) => qEq(x, i === j && i < c.rank ? Q1 : Q0))) ? 'This is the block form with ' + c.rank + ' ones on the diagonal: the <b>rank is ' + c.rank + '</b>.' : 'The rank is still <b>' + c.rank + '</b>.') + '</p>' : '<p>The steps stop here.</p>';
       } else if (done && c.form) {
-        const vn = js => js.map(j => c.vars[j]).join(', ');
-        key.innerHTML = '<li><i class="k-c1"></i><span><b>Blue column</b>: it holds the leading entry of a row, so its variable is <b>dependent</b>' + (c.piv.length ? ' (' + esc(vn(c.piv)) + ')' : '') + '.</span></li>' +
-          (c.free.length ? '<li><i class="k-c3"></i><span><b>Green column</b>: no leading entry, so its variable is <b>independent</b> (free): ' + esc(vn(c.free)) + '.</span></li>' : '') +
+        const vn = js => js.map(j => c.vars[j]).join(', ');      // (mathHtml'd below: the names may be $x_1$)
+        key.innerHTML = '<li><i class="k-c1"></i><span><b>Blue column</b>: it holds the leading entry of a row, so its variable is <b>dependent</b>' + (c.piv.length ? ' (' + mathHtml(vn(c.piv)) + ')' : '') + '.</span></li>' +
+          (c.free.length ? '<li><i class="k-c3"></i><span><b>Green column</b>: no leading entry, so its variable is <b>independent</b> (free): ' + mathHtml(vn(c.free)) + '.</span></li>' : '') +
           '<li><i class="k-ring"></i><span><b>Ringed</b>: the leading entry of each non-zero row.</span></li>';
         const out = ['Non-zero rows: ' + c.rank + ', so the <b>rank is ' + c.rank + '</b>.',
           'Columns without a leading entry: ' + c.free.length + ', so the <b>nullity is ' + c.free.length + '</b>. Check: ' + c.rank + ' + ' + c.free.length + ' = ' + c.nc + ', the number of ' + (c.aug ? 'unknowns' : 'columns') + '.'];
         if (c.aug === 1 && !c.homog) out.push(!c.consistent ? 'A row reads 0 = a non-zero number: the system has <b>no solution</b>.'
-          : (c.free.length ? 'One solution (free variables 0): ' : 'The only solution: ') + '<b>(' + esc(c.solution.map(qStr).join(', ')) + ')</b>.');
-        if (!c.aug || c.consistent) out.push(c.free.length ? (c.aug && !c.homog ? 'Add any combination of the null space basis: ' : 'Basis of the null space: ') + '<b>' + c.shown.map(u => '(' + esc(u.map(qStr).join(', ')) + ')').join(', ') + '</b>.'
-          : c.aug && !c.homog ? '' : 'Every column has a leading entry: only x = 0 solves Ax = 0, so the null space is {0}.');
+          : (c.free.length ? 'One solution (free variables 0): ' : 'The only solution: ') + kx(uniTex('(' + c.solution.map(qStr).join(', ') + ')')) + '.');
+        if (!c.aug || c.consistent) out.push(c.free.length ? (c.aug && !c.homog ? 'Add any combination of the null space basis: ' : 'Basis of the null space: ') + c.shown.map(u => kx(uniTex('(' + u.map(qStr).join(', ') + ')'))).join(', ') + '.'
+          : c.aug && !c.homog ? '' : 'Every column has a leading entry: only ' + kx('x = 0') + ' solves ' + kx('Ax = 0') + ', so the null space is ' + kx('\\{0\\}') + '.');
         read.innerHTML = out.filter(Boolean).map(t => '<p>' + t + '</p>').join('');
       } else if (done) read.innerHTML = '<p>The steps stop here.</p>';
     }
@@ -1145,7 +1169,7 @@
       key.hidden = ri < 0;
       if (ri >= 0) {
         key.innerHTML = '<li><i class="k-c2"></i><span><b>Orange</b>: row ' + (ri + 1) + ' of the first matrix and column ' + (cj + 1) + ' of the second. Multiply them pair by pair and add: that is the ringed entry.</span></li>';
-        say.innerHTML = '<p><b>Entry in row ' + (ri + 1) + (p > 1 ? ', column ' + (cj + 1) : '') + '</b>: ' + esc(c.A[ri].map((x, k) => qPar(x) + ' × ' + qPar(c.B[k][cj])).join(' + ')) + ' = ' + esc(c.A[ri].map((x, k) => qPar(qMul(x, c.B[k][cj]))).join(' + ')) + ' = <b>' + esc(qStr(c.P[ri][cj])) + '</b></p>';
+        say.innerHTML = '<p><b>Entry in row ' + (ri + 1) + (p > 1 ? ', column ' + (cj + 1) : '') + '</b>: ' + kx(uniTex(c.A[ri].map((x, k) => qPar(x) + ' × ' + qPar(c.B[k][cj])).join(' + ') + ' = ' + c.A[ri].map((x, k) => qPar(qMul(x, c.B[k][cj]))).join(' + ') + ' = ' + qStr(c.P[ri][cj]))) + '</p>';
       } else if (!S.i) say.innerHTML = '<p>Each entry of the answer is one row of the first matrix times one column of the second. Press <b>Next</b>.</p>';
       else say.innerHTML = '<p>The whole product: ' + m + ' row' + (m > 1 ? 's' : '') + ' and ' + p + ' column' + (p > 1 ? 's' : '') + '.</p>';
     }

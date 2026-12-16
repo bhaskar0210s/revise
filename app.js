@@ -359,11 +359,14 @@
         h('span', { class: 'wk-t' }, h('b', { text: w.title }),
           h('small', { text: sum ? 'Quiz revision: the formulas and points to remember' : w.ready ? (w.topics || []).slice(0, 4).join(' · ') + ((w.topics || []).length > 4 ? ' …' : '') : 'Being written' })),
         h('span', { class: 'wk-s', html: isDone(c.key + '/' + w.id) ? icon('check') : w.ready ? icon('arrow') : '' })));
+    const rows = [];
     for (const w of c.weeks) {
-      list.append(row(w, String(w.n), '#/' + c.key + '/' + w.id));
-      // a summary of several weeks comes right after its last week ("Weeks 1 to 4 summary" between Week 4 and Week 5), under its own title
-      for (const s of (c.sums || []).filter(x => x.to === w.n)) list.append(row({ ...s, title: s.title || 'Weeks ' + s.from + ' to ' + s.to + ' summary' }, s.from + '–' + s.to, '#/' + c.key + '/' + s.id, true));
+      rows.push(row(w, String(w.n), '#/' + c.key + '/' + w.id));
+      // a summary of several weeks sits next to its last week ("Weeks 1 to 4 summary" between Week 4 and Week 5), under its own title
+      for (const s of (c.sums || []).filter(x => x.to === w.n)) rows.push(row({ ...s, title: s.title || 'Weeks ' + s.from + ' to ' + s.to + ' summary' }, s.from + '–' + s.to, '#/' + c.key + '/' + s.id, true));
     }
+    // newest first: the last week at the top, Week 1 at the bottom
+    list.append(...rows.reverse());
     v.append(list);
     if (c.all) {
       v.append(h('h2', { class: 'sec', text: 'All weeks' }));

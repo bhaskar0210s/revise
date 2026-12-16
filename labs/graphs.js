@@ -239,8 +239,7 @@
   // a typed graph equal to a lecture's graph gets that lecture's drawing even without at=…
   const OWN_LAYOUT = [[AIR_D, 'air'], [AIR_U, 'air'], [COMP12, 'comp'], [CONN5, 'conn'], [TREE5, 'conn'], [DIR8, 'dir8'], [TOPO8, 'topo'], [OFFICE, 'office'],
     [COURSES, 'courses'], [DIJ7, 'dij'], [KR7, 'kr7'], [BF8, 'bf8'], [MST5, 'mst5'], [SQ4, 'sq4'], [TRAP, 'trap'], [NEGC, 'negc']];
-  let layoutKeys = null, airKey = null;
-  const isAirD = G => G.key === (airKey || (airKey = parseGraph(AIR_D).key));
+  let layoutKeys = null;
 
   /* ================================================================== drawing */
   /** each vertex's shape: a circle for short names, a rounded box for longer ones (hw, hh = half width and height) */
@@ -848,7 +847,7 @@
           graphBox(t),
           t.dyn = h('div', { class: 'lk-field' }),
           tries([
-            ['Lecture 10.3: airline routes (directed)', { g: AIR_D, at: 'air', v: '6' }, 'Delhi is 0 and Madurai is 9. The drawing has arrows both ways between 4 and 7 (lecture 11.2’s matrix has both); the matrix on the 10.3 slide leaves out 7 → 4.'],
+            ['Lecture 10.3: airline routes (directed)', { g: AIR_D, at: 'air', v: '6' }, 'Delhi is 0 and Madurai is 9. There are arrows both ways between 4 and 7.'],
             ['Lecture 10.3: every route both ways', { g: AIR_U, at: 'air', v: '6' }, 'Undirected: the neighbours of 6 are 3 and 5, and the matrix is symmetric.'],
             ['Lecture 10.8: complete graph on 5 vertices', { g: K5, at: '', v: '0' }, 'Every vertex has degree n − 1 = 4; there are n(n − 1)/2 = 10 edges.'],
             ['Lecture 10.6: a tree (n − 1 edges)', { g: TREE5, at: 'conn', v: '2' }],
@@ -864,7 +863,6 @@
           '\\text{matrix: } n^2 = ' + n + '^2 = ' + n * n + ', \\quad \\text{lists: } n + ' + (dir ? 'm' : '2m') + ' = ' + n + ' + ' + listN + ' = ' + (n + listN),
           dir ? 'Each arrow is one entry of the matrix and one entry of a list; the matrix has $n^2$ places whatever $m$ is.' : 'Each edge is two entries of the matrix, at $(i, j)$ and $(j, i)$, and two list entries; the matrix has $n^2$ places whatever $m$ is.'));
         if (G.note) out.append(K.note(G.note));
-        if (isAirD(G)) out.append(K.note('On the 10.3 slide, the matrix and the lists give 7 only the arrow to 8, but the drawing has arrows both ways between 4 and 7, and lecture 10.4 points out the missing entry (lecture 11.2’s matrix has it). The lab follows the drawing: 7 → 4 is in.'));
         const steps = [{ head: 'Start: a table of 0s and empty lists', text: 'The vertices in order: ' + G.labels.join(', ') + '. Make an $' + n + ' \\times ' + n + '$ table with a row and a column for each vertex, all 0, and an empty list for each vertex.', tex: 'A[i, j] = 0 \\text{ for every } i, j' }];
         G.edges.forEach(e => {
           const u = X.t(e.u), v = X.t(e.v), wTxt = G.weighted ? ' (weight ' + minus(e.w) + ')' : '';
@@ -1326,7 +1324,6 @@
         const pw = l => (l === 1 ? 'A' : 'A^{' + l + '}');
         if (G.note) out.append(K.note(G.note));
         if (G.weighted) out.append(K.note('Weights play no part here: only whether there is an edge.'));
-        if (isAirD(G)) out.append(K.note('The $A^2$ table on the 11.2 slide has slips. Worked out from the slide’s own $A$, row 2 is {1, 4} (the lecturer corrects this aloud), and rows 3, 4, 7, 8 and 9 are {0, 3, 5, 7}, {1, 4, 6, 8}, {0, 3, 5, 7, 9}, {3, 7, 8} and {5, 9}. The lab works every entry out.'));
         out.append(K.answer('Can ' + X.n(J) + ' be reached from ' + X.n(I) + '?', 'A^+[' + X.t(I) + ', ' + X.t(J) + '] = ' + Ap[I][J],
           (Ap[I][J] ? 'Yes: the shortest way has ' + pl(first(I, J), 'arrow') + '. ' : 'No: no power of $A$ has a 1 there. ') + 'In all, $A^+$ has ' + ones(Ap) + ' ones out of $' + n * n + '$: the pairs of $R^+$.'));
         const walk = (l, i, j) => { if (!P[l][i][j]) return null; const p = [j]; let cur = j; for (let m = l; m >= 2; m--) { const k = range(n).find(q => P[m - 1][i][q] && A[q][cur]); p.unshift(k); cur = k; } p.unshift(i); return p; };

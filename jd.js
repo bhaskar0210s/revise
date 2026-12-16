@@ -107,6 +107,37 @@
     out.push(s.slice(from));
     return out;
   }
+  /* A figure's words (a legend's label, a read line, a slider's name, a tag, a note) may hold maths between $ and $,
+     typeset with KaTeX, and live values: {expr} among the words, \val{expr} inside the maths ($e^{\val{c}\lambda}$).
+     \$ is a dollar sign. The text becomes [words, value, words, value, …]; a value inside the maths has .tex set. */
+  function liveSplit(s, num) {
+    s = String(s);
+    const out = [];
+    let buf = '', math = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '\\' && s[i + 1] === '$') { buf += '\\$'; i++; continue; }
+      if (ch === '$') { math = !math; buf += ch; continue; }
+      const open = math ? (s.startsWith('\\val{', i) ? 5 : 0) : ch === '{' ? 1 : 0;
+      if (!open) {
+        if (math && ch === '\\' && i + 1 < s.length) { buf += ch + s[++i]; continue; }
+        buf += ch; continue;
+      }
+      let depth = 1, j = i + open;
+      for (; j < s.length && depth; j++) { if (s[j] === '{') depth++; else if (s[j] === '}') depth--; }
+      if (depth) throw new Error('a "{" is not closed in "' + s + '"');
+      const f = num(s.slice(i + open, j - 1));
+      f.tex = math;
+      out.push(buf, f); buf = ''; i = j - 1;
+    }
+    if (math) throw new Error('a "$" is not closed in "' + s + '"');
+    out.push(buf);
+    return out;
+  }
+  // the text with its values: plain(x) among the words, tex(x) inside the maths
+  const liveFill = (parts, v, plain, tex) => parts.map((t, i) => (i % 2 ? (t.tex ? tex || plain : plain)(t(v)) : t)).join('');
+  // the expressions a block's text uses, without its TeX commands (so "\mu" does not count as a slider named mu)
+  const noTex = s => String(s).replace(/\\[A-Za-z]+/g, ' ');
   function region(src, names) {
     return splitTop(String(src), '|').map(piece => splitTop(piece, ',').flatMap(q => {
       const parts = q.split(/(<=|>=|<|>)/).map(s => s.trim());
@@ -152,9 +183,9 @@
     });
     const names = ['x', 'y', 'a', 'b', ...params.map(p => p.name)];
     const num = s => compile(s, names);
-    const words2 = s => String(s).split(/\{([^}]*)\}/).map((t, i) => (i % 2 ? num(t) : t));   // "area {w*h}"
+    const words2 = s => liveSplit(s, num);   // "area {w*h}"
     const four = s => { const t = String(s || '').trim().split(/\s+/); if (t.length !== 4) throw new Error('a box needs four numbers: "' + s + '"'); return t.map(num); };
-    const formula = s => { if (!s) return null; const [e, words] = s.split('|'); return { f: num(e), text: (words || e).trim() }; };
+    const formula = s => { if (!s) return null; const i = s.indexOf('|'), e = i < 0 ? s : s.slice(0, i), words = i < 0 ? '' : s.slice(i + 1); return { f: num(e), text: (words || e).trim() }; };
     const sl = (spec.slice || '').split(/\s+/).filter(Boolean);
     return {
       params, names, chart: spec.chart || '',
@@ -162,13 +193,14 @@
       cases: spec.cases.map(c => {
         if (!c.support) throw new Error('a case needs a support');
         return {
-          name: c.name || '', label: c.label || '', exactText: c.exact || '',
+          // exact: 1/3, or exact: l2/(l1+l2) | $\frac{\lambda_2}{\lambda_1 + \lambda_2}$ (the expression, then how it is written)
+          name: c.name || '', label: c.label || '', exactText: c.exact ? (c.exact.split(' | ')[1] || c.exact.split(' | ')[0]).trim() : '',
           f: num(c.f || '1'), support: region(c.support, names), event: c.event ? region(c.event, names) : null,
-          exact: c.exact ? num(c.exact) : null, box: four(c.box), ibox: c.ibox ? four(c.ibox) : null,
+          exact: c.exact ? num(c.exact.split(' | ')[0]) : null, box: four(c.box), ibox: c.ibox ? four(c.ibox) : null,
           fx: formula(c.fx), fy: formula(c.fy), cx: formula(c.cx), cy: formula(c.cy), zmax: c.zmax ? num(c.zmax) : null,
           at: c.at ? c.at.trim().split(/\s+/).map(num) : null, indep: c.indep || null, expect: c.expect ? c.expect.trim().split(/\s+/).map(num) : null,
           note: c.note ? words2(c.note) : null,
-          uses: params.filter(p => new RegExp('\\b' + p.name + '\\b').test(CASE_KEYS.map(k => c[k] || '').join('\n'))).map(p => p.name),
+          uses: params.filter(p => new RegExp('\\b' + p.name + '\\b').test(noTex(CASE_KEYS.map(k => c[k] || '').join('\n')))).map(p => p.name),
         };
       }),
     };
@@ -357,7 +389,8 @@
      case: Sampling 2                        a button; the lines after it belong to this case
      ```
      Colours: 1 blue (the accent), 2 orange, 3 green, 4 purple, 0 grey. Text in label="…" and in read lines may
-     hold {expr}: its value. Functions: those of ```jd, and floor ceil round cosh sinh fact comb gamma lgamma
+     hold {expr}: its value. Maths in any words (labels, read lines, slider names, cases, xlabel) is LaTeX between $ and
+     $, typeset: label="$e^{-\beta x}$: starts at 1"; a value inside it is \val{expr}: "$n = \val{n}$". Functions: those of ```jd, and floor ceil round cosh sinh fact comb gamma lgamma
      normpdf normcdf norminv binom binomcdf pois geom exppdf unifpdf gammapdf betapdf cauchypdf chi2pdf tpdf tcdf tinv. */
   function lgamma(x) {        // Lanczos; for x > 0
     const g = [76.18009172947146, -86.50532032941677, 24.01409824083091, -1.231739572450155, 0.1208650973866179e-2, -0.5395239384953e-5];
@@ -419,11 +452,14 @@
   // split at | outside brackets and quotes; then the options after the first part: color=2 label="…" dashed
   function fields(s) {
     const out = [];
-    let depth = 0, q = false, from = 0;
+    let depth = 0, q = false, m = false, from = 0;
     for (let i = 0; i < s.length; i++) {
       const ch = s[i];
       if (ch === '"') q = !q;
       else if (q) continue;
+      else if (ch === '\\') i++;                         // \$ and the like: not a $ that starts or ends maths
+      else if (ch === '$') m = !m;                       // a | inside $…$ (|X − μ|) does not split
+      else if (m) continue;
       else if (ch === '(') depth++;
       else if (ch === ')') depth--;
       else if (ch === '|' && depth === 0 && s[i - 1] === ' ' && s[i + 1] === ' ') { out.push(s.slice(from, i)); from = i + 1; }
@@ -482,7 +518,7 @@
         if (k === 'area' || k === 'sumdist') { const m = /\bname=([A-Za-z_]\w*)/.exec(val); if (m) names.push(m[1]); }
       }
       const num = s => compile(s, names);
-      const text = s => { const parts = String(s).split(/\{([^}]*)\}/); return parts.map((t, i) => (i % 2 ? num(t) : t)); };   // "n = {n}"
+      const text = s => liveSplit(s, num);   // "n = {n}", "$\bar{x}$ = {xbar}"
       const one = {}, steps = [], series = [], reads = [], checks = [];
       for (const [k, val] of lines) {
         const parts = fields(' ' + val), head = parts[0], o = options(parts.slice(k === 'read' ? 2 : 1));   // "dots: | color=1": nothing before the options
@@ -528,7 +564,7 @@
       }
       if (!one.x) throw new Error('a live figure needs an x range');
       const src = lines.map(q => q[1]).join('\n');
-      return { name: c.name || '', ...one, steps, series, reads, checks, uses: params.filter(p => new RegExp('\\b' + p.name + '\\b').test(src)).map(p => p.name) };
+      return { name: c.name || '', ...one, steps, series, reads, checks, uses: params.filter(p => new RegExp('\\b' + p.name + '\\b').test(noTex(src))).map(p => p.name) };
     });
     return { params, cases };
   }
@@ -635,7 +671,7 @@
     const xr = c.x.map(f => f(v));
     return { c, v, data, xr };
   }
-  const liveText = (parts, v, f) => parts.map((t, i) => (i % 2 ? f(t(v)) : t)).join('');
+  const liveText = (parts, v, f, ft) => liveFill(parts, v, f, ft);
 
   function liveCheck(text) {
     const errs = [];
@@ -678,13 +714,73 @@
   REV.jdParse = parse;
   REV.jdCheck = check;
   // what app/geo.js (```geo and ```rows figures) shares with this file
-  const KIT = (REV.jdKit = { FN, CONST, fields, splitTop, rng });
+  const KIT = (REV.jdKit = { FN, CONST, fields, splitTop, rng, liveSplit, liveFill, noTex });
   if (typeof document === 'undefined') return;
 
   /* ---------------------------------------------------------------- the figure on the page */
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const fmt = x => (!isFinite(x) ? '—' : Math.abs(x) >= 100 ? x.toFixed(1) : x.toFixed(3));
-  const words = (s, C) => { let t = String(s).replace(/\bpi\b/g, 'π').replace(/\*/g, ' × ').replace(/\s+/g, ' ').trim(); C.params.forEach(p => { t = t.replace(new RegExp('\\b' + p.name + '\\b', 'g'), p.label); }); return t; };
+  // TeX → HTML through KaTeX, with the pages' macros (\E, \Var, \Bin, …); kept, as the same text comes again and again
+  const KX = new Map();
+  const kx = tex => {
+    let out = KX.get(tex);
+    if (out != null) return out;
+    if (!window.katex) return esc(tex);
+    try { out = window.katex.renderToString(tex, { throwOnError: false, strict: false, macros: { ...((REV.kit && REV.kit.MACROS) || {}) } }); }
+    catch (e) { out = '<code>' + esc(tex) + '</code>'; }
+    if (KX.size > 800) KX.clear();
+    KX.set(tex, out);
+    return out;
+  };
+  // words with $maths$ → HTML: the words escaped, the maths typeset (\$ is a dollar sign)
+  function mathHtml(s) {
+    s = String(s);
+    if (s.indexOf('$') < 0) return esc(s);
+    let out = '', text = '', tex = null;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (tex == null) {
+        if (ch === '\\' && s[i + 1] === '$') { text += '$'; i++; }
+        else if (ch === '$') { out += esc(text); text = ''; tex = ''; }
+        else text += ch;
+      } else if (ch === '\\' && i + 1 < s.length) tex += ch + s[++i];
+      else if (ch === '$') { out += kx(tex); tex = null; }
+      else tex += ch;
+    }
+    return out + esc(text) + (tex != null ? esc('$' + tex) : '');
+  }
+  /* Words on a canvas, typeset: a layer of HTML over the canvas holds them, each put where the drawing says. place(list,
+     W, H, halo) after each drawing; list: [{ s: words with $maths$, x, y, c: colour, ax: 0 left … 1 right (½), ay: 0 top
+     … 1 bottom (½), cls }]; they are kept inside the canvas. */
+  function texLayer(cv) {
+    const wrap = h('div', 'tex-wrap'), layer = h('div', 'tex-layer'), spans = [];
+    layer.setAttribute('aria-hidden', 'true');
+    cv.parentNode.insertBefore(wrap, cv); wrap.append(cv, layer);
+    let lastW = 0;
+    return (list, W, H, halo) => {
+      if (halo) layer.style.setProperty('--halo', halo);
+      const again = W !== lastW; lastW = W;           // a new width may bring a new font size: measure again
+      while (spans.length < list.length) { const e = h('span'); layer.append(e); spans.push(e); }
+      spans.forEach((e, i) => {
+        const t = list[i];
+        if (!t) { e.hidden = true; return; }
+        e.hidden = false;
+        if (e.s !== t.s || e.k !== (t.cls || '')) { e.s = t.s; e.k = t.cls || ''; e.className = e.k; e.innerHTML = mathHtml(t.s); e.w = 0; }
+        if (again || !e.w) { e.w = e.offsetWidth; e.hh = e.offsetHeight; }
+        if (e.c !== t.c) { e.c = t.c; e.style.color = t.c || ''; }
+        let x = t.x - (t.ax == null ? 0.5 : t.ax) * e.w, y = t.y - (t.ay == null ? 0.5 : t.ay) * e.hh;
+        x = Math.max(2, Math.min(W - e.w - 2, x)); y = Math.max(0, Math.min(H - e.hh, y));
+        e.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
+      });
+    };
+  }
+  // a formula's words in a jd block: pi → π, * → ×, a slider's name → its label (only outside $…$)
+  const words = (s, C) => String(s).split(/(\$[^$]*\$)/).map((t, i) => {
+    if (i % 2) return t;
+    t = t.replace(/\bpi\b/g, 'π').replace(/\*/g, ' × ').replace(/\s+/g, ' ');
+    C.params.forEach(p => { t = t.replace(new RegExp('\\b' + p.name + '\\b', 'g'), p.label); });
+    return t;
+  }).join('').trim();
   const rgb = (el, name, fb) => {
     const s = getComputedStyle(el).getPropertyValue(name).trim();
     const m = /^#([0-9a-f]{6})$/i.exec(s) || /^#([0-9a-f]{3})$/i.exec(s);
@@ -702,6 +798,8 @@
     try { C = prep(parse(fig.getAttribute('data-jd') || '')); } catch (e) { fig.prepend(h('p', 'small', 'This figure could not be drawn: ' + e.message)); return; }
     const vals = {}; C.params.forEach(p => { vals[p.name] = p.v; });
     const S = { k: 0, yaw: 0.52, pitch: 0.5, top: false, dir: C.dirs[0] || null, a: C.a0, geo: null };
+    // how an exact answer is written: as the block gives it ($…$), a fraction typeset, or the expression in words
+    const exactWords = t => (t.indexOf('$') >= 0 ? t : /^\d+\/\d+$/.test(t.trim()) ? '$\\frac{' + t.trim().split('/').join('}{') + '}$' : words(t, C));
 
     const cap = fig.querySelector('figcaption');
     const cases = C.cases.length > 1 ? h('div', 'jd-cases') : null;
@@ -715,14 +813,16 @@
     if (cv2) { cv2.setAttribute('role', 'img'); cv2.setAttribute('aria-label', C.chart === 'marginal' ? 'The marginal density, each slice’s area' : 'The conditional density: the slice divided by its area'); }
     const kids = [cases, cv, key, read, ctrl, cv2].filter(Boolean);
     kids.forEach(k => fig.insertBefore(k, cap || null));
+    const place = texLayer(cv), place2 = cv2 ? texLayer(cv2) : null;    // the axes' names and the chart's title, typeset
 
     if (cases) C.cases.forEach((c, i) => {
-      const b = h('button', null, c.name); b.type = 'button';
+      const b = h('button'); b.type = 'button'; b.innerHTML = mathHtml(c.name);
       b.addEventListener('click', () => { S.k = i; S.geo = null; update(); });
       cases.append(b);
     });
     const row = (label, min, max, step, value, on) => {
-      const l = h('label'), t = h('span', null, label), r = h('input'), o = h('output');
+      const l = h('label'), t = h('span'), r = h('input'), o = h('output');
+      t.innerHTML = mathHtml(label);
       Object.assign(r, { type: 'range', min, max, step, value });
       o.textContent = fmt(+value);
       r.addEventListener('input', () => { o.textContent = fmt(+r.value); on(+r.value); });
@@ -732,11 +832,11 @@
     C.params.forEach(p => { row(p.label, p.lo, p.hi, (p.hi - p.lo) / 200, p.v, x => { vals[p.name] = x; S.geo = null; update(); }).l.dataset.p = p.name; });
     let sl = null;
     const btns = h('div', 'jd-btns');
-    const pt = IND ? [row('a, along x', 0, 1, 0.005, 0, x => { S.a = x; update(true); }), row('b, along y', 0, 1, 0.005, 0, x => { S.b = x; update(true); })] : null;
+    const pt = IND ? [row('$a$, along $x$', 0, 1, 0.005, 0, x => { S.a = x; update(true); }), row('$b$, along $y$', 0, 1, 0.005, 0, x => { S.b = x; update(true); })] : null;
     if (S.dir) {
       sl = row('', 0, 1, 0.005, 0, x => { S.a = x; update(true); });
       if (C.dirs.length > 1) C.dirs.forEach(d => {
-        const b = h('button', 'jd-dir', d === 'x' ? 'Slice x = a' : 'Slice y = a'); b.type = 'button'; b.dataset.d = d;
+        const b = h('button', 'jd-dir'); b.type = 'button'; b.dataset.d = d; b.innerHTML = 'Slice ' + kx(d + ' = a');
         b.addEventListener('click', () => { S.dir = d; S.geo = null; update(); });
         btns.append(b);
       });
@@ -775,67 +875,70 @@
         const lo = S.dir === 'x' ? G.B[0] : G.B[2], hi = S.dir === 'x' ? G.B[1] : G.B[3];
         if (S.a == null || S.a < lo || S.a > hi) S.a = Math.min(hi, Math.max(lo, S.a == null ? (lo + hi) / 2 : S.a));
         Object.assign(sl.r, { min: lo, max: hi, step: (hi - lo) / 400 }); sl.r.value = S.a;
-        sl.t.textContent = 'Slice ' + S.dir + ' = a'; sl.o.textContent = fmt(S.a);
+        sl.t.innerHTML = 'Slice ' + kx(S.dir + ' = a'); sl.o.textContent = fmt(S.a);
       }
       if (pt) {
         if (S.kAt !== S.k) { const at = c.at ? c.at.map(f => f(v)) : [(G.B[0] + G.B[1]) / 2, (G.B[2] + G.B[3]) / 2]; S.a = at[0]; S.b = at[1]; S.kAt = S.k; }
         [[pt[0], 0, 1, S.a], [pt[1], 2, 3, S.b]].forEach(([r, i, j, val]) => { Object.assign(r.r, { min: G.B[i], max: G.B[j], step: (G.B[j] - G.B[i]) / 400 }); r.r.value = val; r.o.textContent = fmt(val); });
       }
-      // what the figure says, in words and numbers
+      // what the figure says, in words and numbers, its maths typeset: m(TeX); n(x): a number inside the maths
+      const m = kx, n = x => (isFinite(x) ? fmt(x) : '\\text{—}');
       let html = '';
       if (PROD) {
         const q = S.q = jointProduct(c, v, G.B, G.IB, S.a, S.b), cy = q.fa > 1e-9 ? q.joint / q.fa : NaN, cx = q.fb > 1e-9 ? q.joint / q.fb : NaN;
-        html = 'At the point (' + fmt(S.a) + ', ' + fmt(S.b) + ') the joint density is <b>' + fmt(q.joint) + '</b>. ' +
-          'Orange slice: its area is f<sub>X</sub>(a) = ' + fmt(q.fa) + ', so the conditional density is f<sub>Y|X=a</sub>(b) = ' + fmt(q.joint) + ' ÷ ' + fmt(q.fa) + ' = ' + fmt(cy) +
-          '. Marginal × conditional: ' + fmt(q.fa) + ' × ' + fmt(cy) + ' = <b>' + fmt(q.fa * cy) + '</b>, the joint density again. ' +
-          'Purple slice: f<sub>Y</sub>(b) = ' + fmt(q.fb) + ' and f<sub>X|Y=b</sub>(a) = ' + fmt(cx) + ', and ' + fmt(q.fb) + ' × ' + fmt(cx) + ' = <b>' + fmt(q.fb * cx) + '</b> too.';
+        html = 'At the point ' + m('(' + n(S.a) + ', ' + n(S.b) + ')') + ' the joint density is <b>' + fmt(q.joint) + '</b>. ' +
+          'Orange slice: its area is ' + m('f_X(a) = ' + n(q.fa)) + ', so the conditional density is ' + m('f_{Y \\mid X=a}(b) = ' + n(q.joint) + ' \\div ' + n(q.fa) + ' = ' + n(cy)) +
+          '. Marginal × conditional: ' + m(n(q.fa) + ' \\times ' + n(cy) + ' =') + ' <b>' + fmt(q.fa * cy) + '</b>, the joint density again. ' +
+          'Purple slice: ' + m('f_Y(b) = ' + n(q.fb)) + ' and ' + m('f_{X \\mid Y=b}(a) = ' + n(cx)) + ', and ' + m(n(q.fb) + ' \\times ' + n(cx) + ' =') + ' <b>' + fmt(q.fb * cx) + '</b> too.';
       } else if (IND) {
         const q = S.q = jointProduct(c, v, G.B, G.IB, S.a, S.b), eq = Math.abs(q.joint - q.product) <= 2e-3 * Math.max(1, q.joint);
-        html = 'At the point (' + fmt(S.a) + ', ' + fmt(S.b) + '): the joint density is <b>' + fmt(q.joint) + '</b>. The slices have areas f<sub>X</sub>(a) = ' + fmt(q.fa) +
-          ' and f<sub>Y</sub>(b) = ' + fmt(q.fb) + ', so the product is <b>' + fmt(q.product) + '</b>. ' +
-          (G.same ? 'They are equal here, and at every other point too: X and Y are <b>independent</b>.'
-            : eq ? 'They happen to be equal here, but not at every point (move a and b): X and Y are <b>not independent</b>.'
-              : 'They differ, and one such point is enough: X and Y are <b>not independent</b>.');
+        html = 'At the point ' + m('(' + n(S.a) + ', ' + n(S.b) + ')') + ': the joint density is <b>' + fmt(q.joint) + '</b>. The slices have areas ' + m('f_X(a) = ' + n(q.fa)) +
+          ' and ' + m('f_Y(b) = ' + n(q.fb)) + ', so the product is <b>' + fmt(q.product) + '</b>. ' +
+          (G.same ? 'They are equal here, and at every other point too: ' + m('X') + ' and ' + m('Y') + ' are <b>independent</b>.'
+            : eq ? 'They happen to be equal here, but not at every point (move ' + m('a') + ' and ' + m('b') + '): ' + m('X') + ' and ' + m('Y') + ' are <b>not independent</b>.'
+              : 'They differ, and one such point is enough: ' + m('X') + ' and ' + m('Y') + ' are <b>not independent</b>.');
       } else if (S.dir && C.chart) {
         const A = sliceArea(c, v, G.IB, S.dir, S.a, 2500), other = S.dir === 'x' ? 'Y' : 'X', me = S.dir.toUpperCase();
         v.a = S.a;
         const fm = S.dir === 'x' ? c.fx : c.fy, cm = S.dir === 'x' ? c.cx : c.cy;
         if (C.chart === 'marginal' && A <= 1e-9) {
-          html = 'Slice at ' + S.dir + ' = ' + fmt(S.a) + ': it misses the support, so its area is <b>f<sub>' + me + '</sub>(' + fmt(S.a) + ') = 0</b>';
+          html = 'Slice at ' + m(S.dir + ' = ' + n(S.a)) + ': it misses the support, so its area is ' + m('f_' + me + '(' + n(S.a) + ') = 0');
         } else if (C.chart === 'marginal') {
-          html = 'Slice at ' + S.dir + ' = ' + fmt(S.a) + ': its area is <b>f<sub>' + me + '</sub>(' + fmt(S.a) + ') ≈ ' + fmt(A) + '</b>' +
-            (fm ? ' · formula ' + esc(words(fm.text, C)) + ' = ' + fmt(fm.f(v)) : '');
+          html = 'Slice at ' + m(S.dir + ' = ' + n(S.a)) + ': its area is ' + m('f_' + me + '(' + n(S.a) + ') \\approx') + ' <b>' + fmt(A) + '</b>' +
+            (fm ? ' · formula ' + mathHtml(words(fm.text, C)) + ' = ' + fmt(fm.f(v)) : '');
         } else if (A <= 1e-9) {
-          html = 'At ' + S.dir + ' = ' + fmt(S.a) + ' the slice is empty: ' + me + ' never takes this value, so there is no conditional density.';
+          html = 'At ' + m(S.dir + ' = ' + n(S.a)) + ' the slice is empty: ' + m(me) + ' never takes this value, so there is no conditional density.';
         } else {
-          html = 'The slice at ' + S.dir + ' = ' + fmt(S.a) + ' has area f<sub>' + me + '</sub>(' + fmt(S.a) + ') ≈ ' + fmt(A) + '. ' +
-            'Divided by it, the slice becomes <b>f<sub>' + other + '|' + me + '=' + fmt(S.a) + '</sub></b>' + (cm ? ' = ' + esc(words(cm.text, C)) : '') + ', with area 1.';
+          html = 'The slice at ' + m(S.dir + ' = ' + n(S.a)) + ' has area ' + m('f_' + me + '(' + n(S.a) + ') \\approx ' + n(A)) + '. ' +
+            'Divided by it, the slice becomes ' + m('f_{' + other + ' \\mid ' + me + ' = ' + n(S.a) + '}') + (cm ? ' = ' + mathHtml(words(cm.text, C)) : '') + ', with area 1.';
         }
         S.A = A;
       } else if (G.vol != null) {
         const ex = c.exact ? c.exact(v) : null;
-        html = esc(c.label || 'The probability') + ' = the volume of the green part ≈ <b>' + fmt(G.vol) + '</b>' +
-          (ex == null ? '' : c.exactText.length > 28 ? ' · exact ' + fmt(ex) : ' · exact ' + esc(words(c.exactText, C)) + (/^\d+$/.test(c.exactText.trim()) ? '' : ' = ' + fmt(ex)));
+        html = (c.label ? mathHtml(c.label) : 'The probability') + ' = the volume of the green part ≈ <b>' + fmt(G.vol) + '</b>' +
+          (ex == null ? '' : c.exactText.length > 28 && c.exactText.indexOf('$') < 0 ? ' · exact ' + fmt(ex) : ' · exact ' + mathHtml(exactWords(c.exactText)) + (/^\d+$/.test(c.exactText.trim()) ? '' : ' = ' + fmt(ex)));
       } else {
-        html = 'Total volume under the density ≈ <b>' + fmt(G.total) + '</b>' + (c.exact ? ' · exact ' + esc(words(c.exactText, C)) : '') + ': a valid joint density.';
+        html = 'Total volume under the density ≈ <b>' + fmt(G.total) + '</b>' + (c.exact ? ' · exact ' + mathHtml(exactWords(c.exactText)) : '') + ': a valid joint density.';
       }
-      if (c.note) { v.a = S.a; v.b = S.b; html += ' ' + esc(c.note.map((t, i) => (i % 2 ? String(+t(v).toFixed(3)) : t)).join('')); }
+      if (c.note) { v.a = S.a; v.b = S.b; html += ' ' + mathHtml(liveFill(c.note, v, x => String(+x.toFixed(3)), x => (isFinite(x) ? String(+x.toFixed(3)) : '\\text{—}'))); }
       read.innerHTML = html;
-      const evName = c.label ? esc((/^P\((.*)\)$/.exec(c.label) || [0, c.label])[1]) : 'the event';
-      const items = [['acc', '<b>Blue</b>: the density f(x, y), standing on its support. Its whole volume is 1.']];
-      if (c.event) items.push(['ev', '<b>Green</b>: the part of it over the event ' + evName + '. Its volume is ' + (c.label ? esc(c.label) : 'the probability') + '.']);
+      // the event's name: "P(X + Y < 1)" or "$P(X + Y < 1)$" → its inside, as maths
+      const lm = c.label ? /^\$P\((.*)\)\$$/.exec(c.label.trim()) || /^P\((.*)\)$/.exec(c.label.trim()) : null;
+      const evName = !c.label ? 'the event' : lm ? (lm[0][0] === '$' ? m(lm[1]) : mathHtml(lm[1])) : mathHtml(c.label);
+      const items = [['acc', '<b>Blue</b>: the density ' + m('f(x, y)') + ', standing on its support. Its whole volume is 1.']];
+      if (c.event) items.push(['ev', '<b>Green</b>: the part of it over the event ' + evName + '. Its volume is ' + (c.label ? mathHtml(c.label) : 'the probability') + '.']);
       if (IND) {
-        items.push(['sl', '<b>Orange</b>: the slice at x = a. Its area is the marginal density f<sub>X</sub>(a).']);
-        items.push(['pk', '<b>Purple</b>: the slice at y = b. Its area is the marginal density f<sub>Y</sub>(b).']);
-        items.push(['ink k-dot', '<b>Dot</b>: the point (a, b). The height of the density there is the joint density f(a, b).']);
+        items.push(['sl', '<b>Orange</b>: the slice at ' + m('x = a') + '. Its area is the marginal density ' + m('f_X(a)') + '.']);
+        items.push(['pk', '<b>Purple</b>: the slice at ' + m('y = b') + '. Its area is the marginal density ' + m('f_Y(b)') + '.']);
+        items.push(['ink k-dot', '<b>Dot</b>: the point ' + m('(a, b)') + '. The height of the density there is the joint density ' + m('f(a, b)') + '.']);
       } else if (S.dir && C.chart) {
         const me = S.dir.toUpperCase(), other = S.dir === 'x' ? 'Y' : 'X';
         if (C.chart === 'marginal') {
-          items.push(['sl', '<b>Orange</b>: the slice at ' + S.dir + ' = a. Its area is the marginal density f<sub>' + me + '</sub>(a).']);
-          items.push(['acc k-line', '<b>Chart, blue line</b>: f<sub>' + me + '</sub>, the area of every slice. The orange dot is the slice shown.']);
+          items.push(['sl', '<b>Orange</b>: the slice at ' + m(S.dir + ' = a') + '. Its area is the marginal density ' + m('f_' + me + '(a)') + '.']);
+          items.push(['acc k-line', '<b>Chart, blue line</b>: ' + m('f_' + me) + ', the area of every slice. The orange dot is the slice shown.']);
         } else {
-          items.push(['sl', '<b>Orange</b>: the slice at ' + S.dir + ' = a. Divided by its area, it is the conditional density of ' + other + ' given ' + me + ' = a.']);
-          items.push(['sl k-line', '<b>Chart, orange line</b>: that conditional density, f<sub>' + other + '|' + me + '=a</sub>. Its area is 1.']);
+          items.push(['sl', '<b>Orange</b>: the slice at ' + m(S.dir + ' = a') + '. Divided by its area, it is the conditional density of ' + m(other) + ' given ' + m(me + ' = a') + '.']);
+          items.push(['sl k-line', '<b>Chart, orange line</b>: that conditional density, ' + m('f_{' + other + ' \\mid ' + me + ' = a}') + '. Its area is 1.']);
         }
       }
       key.innerHTML = items.map(([k, t]) => '<li><i class="k-' + k + '"></i><span>' + t + '</span></li>').join('');
@@ -973,13 +1076,13 @@
       ctx.stroke();
       for (const t of tick(B[0], B[1])) lab(n(t), P(t, yE + yOut * 0.085 * L, 0));
       for (const t of tick(B[2], B[3])) lab(n(t), P(xE + xOut * 0.085 * L, t, 0));
-      ctx.font = 'italic 13px ' + font;
-      lab('x', P(mx + 0.25 * (B[1] - B[0]), yE + yOut * 0.18 * L, 0)); lab('y', P(xE + xOut * 0.18 * L, my + 0.25 * (B[3] - B[2]), 0));
+      const tl = [], px = P(mx + 0.25 * (B[1] - B[0]), yE + yOut * 0.18 * L, 0), py = P(xE + xOut * 0.18 * L, my + 0.25 * (B[3] - B[2]), 0);
+      tl.push({ s: '$x$', x: px[0], y: px[1], cls: 'tl' }, { s: '$y$', x: py[0], y: py[1], cls: 'tl' });
       if (!S.top) {
         const zc = corners.reduce((a, k) => (k.s[0] < a.s[0] ? k : a)), top = P(zc.q[0], zc.q[1], G.zmax), end = P(zc.q[0], zc.q[1], G.zmax * 1.1);
         ctx.strokeStyle = 'rgba(' + col.ink + ',0.9)'; ctx.lineWidth = 1.2;
         ctx.beginPath(); ctx.moveTo(zc.s[0], zc.s[1]); ctx.lineTo(end[0], end[1]); ctx.moveTo(top[0] - 4, top[1]); ctx.lineTo(top[0] + 4, top[1]); ctx.stroke();
-        ctx.textAlign = 'right'; lab('f(x, y)', [end[0] + 5, end[1] - 11]);
+        tl.push({ s: '$f(x, y)$', x: end[0] + 5, y: end[1] - 11, ax: 1, cls: 'tl' });
         ctx.font = '12px ' + font; ctx.textAlign = 'right'; lab(n(G.zmax), [top[0] - 8, top[1]]);
         ctx.beginPath();
         for (const t of tick(0, G.zmax).filter(t => t > 0 && t < G.zmax * 0.8)) {
@@ -987,6 +1090,7 @@
         }
         ctx.stroke();
       }
+      place(tl, W, H);
       tv.textContent = S.top ? '3D view' : 'Top view';
       tv.setAttribute('aria-pressed', String(S.top));
       if (cv2) chart();
@@ -999,7 +1103,7 @@
       let pts, xlo, xhi, name, mark = null;
       if (C.chart === 'marginal') {
         pts = G.curve; xlo = S.dir === 'x' ? B[0] : B[2]; xhi = S.dir === 'x' ? B[1] : B[3];
-        name = 'f' + (S.dir === 'x' ? 'X' : 'Y') + '(' + S.dir + '): the area of each slice';
+        name = '$f_' + (S.dir === 'x' ? 'X' : 'Y') + '(' + S.dir + ')$: the area of each slice';
         mark = [S.a, S.A || 0];
       } else {
         xlo = S.dir === 'x' ? B[2] : B[0]; xhi = S.dir === 'x' ? B[3] : B[1]; pts = [];
@@ -1009,7 +1113,7 @@
           if (S.dir === 'x') { v.x = S.a; v.y = t; } else { v.x = t; v.y = S.a; }
           pts.push([t, A > 1e-9 && inside(c.support, v) ? c.f(v) / A : 0]);
         }
-        name = 'f(' + (S.dir === 'x' ? 'y | x' : 'x | y') + ' = ' + fmt(S.a) + '): the slice ÷ its area';
+        name = '$f(' + (S.dir === 'x' ? 'y \\mid x' : 'x \\mid y') + ' = ' + fmt(S.a) + ')$: the slice ÷ its area';
       }
       let ymax = 0; pts.forEach(p => { if (p[1] > ymax) ymax = p[1]; });
       if (C.chart === 'marginal' && mark[1] > ymax) ymax = mark[1];
@@ -1031,7 +1135,7 @@
         g.beginPath(); g.arc(X(mark[0]), Y(mark[1]), 4.5, 0, 7); g.fillStyle = 'rgb(' + col.sl + ')'; g.fill();
       }
       g.fillStyle = 'rgb(' + col.ink + ')'; g.font = '12px ' + getComputedStyle(fig).fontFamily;
-      g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(name, l + 4, 14);
+      place2([{ s: name, x: l + 4, y: 1, ax: 0, ay: 0, cls: 'tl' }], W, H);
       g.textAlign = 'center'; g.textBaseline = 'top';
       const span = xhi - xlo, st = span <= 1.5 ? 0.5 : span <= 4.5 ? 1 : 2;
       for (let x = Math.ceil(xlo / st - 1e-9) * st; x <= xhi + 1e-9; x += st) g.fillText(String(+x.toFixed(3)), X(x), H - b + 5);
@@ -1077,6 +1181,13 @@
     const e = Math.floor(Math.log10(Math.abs(x))), m = x / Math.pow(10, e);
     return (+m.toFixed(2)) + ' × 10' + String(e).split('').map(ch => SUP[ch]).join('');
   };
+  // the same inside maths: 0.278, 5.61 \times 10^{-6}
+  const texv = x => {
+    if (!isFinite(x)) return '\\text{—}';
+    if (x === 0 || Math.abs(x) >= 0.001) return fmtv(x);
+    const e = Math.floor(Math.log10(Math.abs(x))), m = x / Math.pow(10, e);
+    return (+m.toFixed(2)) + ' \\times 10^{' + e + '}';
+  };
   function niceTicks(lo, hi, want) {
     const raw = (hi - lo) / (want || 6), p = Math.pow(10, Math.floor(Math.log10(raw)));
     const step = [1, 2, 2.5, 5, 10].map(m => m * p).find(s => s >= raw - 1e-12) || 10 * p, out = [];
@@ -1084,7 +1195,7 @@
     return out;
   }
   const LIVE_COL = ['--ink-3', '--accent', '--y', '--z', '--pick'], LIVE_FB = ['120,120,128', '70,85,212', '224,112,28', '19,145,127', '123,79,214'];
-  Object.assign(KIT, { esc, rgb, h, fmtv, niceTicks, LIVE_COL, LIVE_FB });
+  Object.assign(KIT, { esc, rgb, h, fmtv, niceTicks, LIVE_COL, LIVE_FB, kx, mathHtml, texLayer });
 
   function liveMount(fig) {
     let C;
@@ -1098,14 +1209,18 @@
     const key = h('ul', 'jd-key'), read = h('div', 'jd-read'), ctrl = h('div', 'jd-ctrl');
     read.setAttribute('aria-live', 'polite');
     [cases, cv, key, read, ctrl].filter(Boolean).forEach(k => fig.insertBefore(k, cap || null));
+    const place = texLayer(cv);             // the named ticks and the height's name, typeset over the canvas
+    const xl = h('p', 'jd-xlab');            // the axis's name, under the canvas: it may wrap on a phone
+    cv.parentNode.after(xl);
     if (cases) C.cases.forEach((c, i) => {
-      const b = h('button', null, c.name); b.type = 'button';
+      const b = h('button'); b.type = 'button'; b.innerHTML = mathHtml(c.name);
       b.addEventListener('click', () => { S.k = i; update(); });
       cases.append(b);
     });
     const show = (p, x) => (p.int ? String(Math.round(x)) : String(+x.toFixed(3)));
     C.params.forEach(p => {
-      const l = h('label'), t = h('span', null, p.label), r = h('input'), o = h('output', null, show(p, p.v));
+      const l = h('label'), t = h('span'), r = h('input'), o = h('output', null, show(p, p.v));
+      t.innerHTML = mathHtml(p.label);
       Object.assign(r, { type: 'range', min: p.lo, max: p.hi, step: p.int ? 1 : p.step || (p.hi - p.lo) / 200, value: p.v });
       r.addEventListener('input', () => { vals[p.name] = p.int ? Math.round(+r.value) : +r.value; o.textContent = show(p, vals[p.name]); update(); });
       l.append(t, r, o); l.dataset.p = p.name; ctrl.append(l);
@@ -1125,13 +1240,13 @@
       const items = [];
       for (const s of c.series) {
         const shape = ['curve', 'vline', 'hline'].includes(s.k) ? ' k-line' + (s.dashed ? ' k-dash' : '') : s.k === 'dots' || s.k === 'point' ? ' k-dot' : '';
-        if (s.label) items.push('<li><i class="k-c' + s.color + shape + '"></i><span>' + esc(liveText(s.label, v, fmtv)) + '</span></li>');
-        if (['bars', 'spikes', 'sumdist'].includes(s.k) && s.hi && s.hilabel) items.push('<li><i class="k-c' + s.hicolor + '"></i><span>' + esc(liveText(s.hilabel, v, fmtv)) + '</span></li>');
+        if (s.label) items.push('<li><i class="k-c' + s.color + shape + '"></i><span>' + mathHtml(liveText(s.label, v, fmtv, texv)) + '</span></li>');
+        if (['bars', 'spikes', 'sumdist'].includes(s.k) && s.hi && s.hilabel) items.push('<li><i class="k-c' + s.hicolor + '"></i><span>' + mathHtml(liveText(s.hilabel, v, fmtv, texv)) + '</span></li>');
       }
       key.innerHTML = items.join(''); key.hidden = !items.length;
       cv.classList.toggle('flat', c.series.every(s => s.k === 'dots' || s.k === 'vline'));   // only dots on a line: a low picture
       // "text = value"; a text that ends with a colon is followed by the value alone
-      read.innerHTML = c.reads.map(r => { const t = liveText(r.text, v, fmtv); return '<p>' + esc(t) + (r.f ? (/:$/.test(t) ? ' ' : ' = ') + '<b>' + (r.pct ? fmtv(100 * r.f(v)) + '%' : r.maybe && !isFinite(r.f(v)) ? 'no value' : fmtv(r.f(v))) + '</b>' : '') + '</p>'; }).join('');
+      read.innerHTML = c.reads.map(r => { const t = liveText(r.text, v, fmtv, texv); return '<p>' + mathHtml(t) + (r.f ? (/:$/.test(t) ? ' ' : ' = ') + '<b>' + (r.pct ? fmtv(100 * r.f(v)) + '%' : r.maybe && !isFinite(r.f(v)) ? 'no value' : fmtv(r.f(v))) + '</b>' : '') + '</p>'; }).join('');
       draw();
     }
 
@@ -1181,23 +1296,29 @@
       }
       const flat = yhi === 0 && ylo === 0;         // only the data on a line: no height scale
       if (c.y) { ylo = c.y[0](v); yhi = c.y[1](v); } else { yhi = yhi > 0 ? yhi * 1.14 : ylo < 0 ? 0 : 1; ylo = ylo < 0 ? ylo * 1.14 : 0; }
-      const l = flat ? 16 : 46, r = 14, t = 14, b = c.xlabel ? 44 : 28;
+      const l = flat ? 16 : 46, r = 14, t = 14, b = 28;
       const X = x => l + (x - x0) / (x1 - x0) * (W - l - r), Y = y => H - b - (y - ylo) / (yhi - ylo) * (H - t - b), base = Y(Math.max(ylo, Math.min(yhi, 0)));
       const axisY = ylo <= 0 && yhi >= 0 ? base : H - b;      // 0 not among the heights shown (a log-likelihood): the axis is the bottom edge
-      // the frame: light lines across at the height numbers, the x axis with its numbers
+      // the frame: light lines across at the height numbers, the x axis with its numbers (words: tl, typeset over it)
       g.font = '12px ' + font; g.lineWidth = 1;
+      const tl = [];
       if (!flat) {
         g.textAlign = 'right'; g.textBaseline = 'middle';
         for (const q of niceTicks(ylo, yhi, 4)) {
           g.strokeStyle = 'rgba(' + ink + ',0.16)'; g.beginPath(); g.moveTo(l, Y(q)); g.lineTo(W - r, Y(q)); g.stroke();
           g.fillStyle = 'rgb(' + ink + ')'; g.fillText(fmtv(q), l - 6, Y(q));
         }
-        if (c.ylabel) { g.textAlign = 'left'; g.textBaseline = 'top'; g.fillText(c.ylabel, l + 4, 0); }
+        if (c.ylabel) tl.push({ s: c.ylabel, x: l + 4, y: 0, ax: 0, ay: 0, cls: 'tl' });
       }
       g.strokeStyle = 'rgba(' + ink + ',0.75)'; g.beginPath(); g.moveTo(l, axisY); g.lineTo(W - r, axisY); if (!flat) { g.moveTo(l, t - 4); g.lineTo(l, H - b); } g.stroke();
       g.fillStyle = 'rgb(' + ink + ')'; g.textAlign = 'center'; g.textBaseline = 'top';
-      for (const [q, name] of (c.xticks ? c.xticks.map(([f, name]) => [f(v), name]) : niceTicks(x0, x1, W < 380 ? 5 : 7).map(q => [q, fmtv(q)]))) { g.beginPath(); g.moveTo(X(q), H - b); g.lineTo(X(q), H - b + 4); g.stroke(); g.fillText(name, X(q), H - b + 7); }
-      if (c.xlabel) g.fillText(c.xlabel, l + (W - l - r) / 2, H - 16);
+      for (const [q, name] of (c.xticks ? c.xticks.map(([f, name]) => [f(v), name]) : niceTicks(x0, x1, W < 380 ? 5 : 7).map(q => [q, fmtv(q)]))) {
+        g.beginPath(); g.moveTo(X(q), H - b); g.lineTo(X(q), H - b + 4); g.stroke();
+        if (c.xticks) tl.push({ s: name, x: X(q), y: H - b + 6, ay: 0, cls: 'tl' }); else g.fillText(name, X(q), H - b + 7);
+      }
+      if (xl.dataset.s !== (c.xlabel || '')) { xl.dataset.s = c.xlabel || ''; xl.innerHTML = mathHtml(c.xlabel || ''); xl.hidden = !c.xlabel; }
+      xl.style.paddingLeft = l + 'px'; xl.style.paddingRight = r + 'px';
+      place(tl, W, H);
       g.save(); g.beginPath(); g.rect(l - 1, 0, W - l - r + 2, H - b + 1); g.clip();
       const bar = (q, w, rgbS, alpha) => { const xa = X(q.x - w / 2), xb = X(q.x + w / 2), ya = Y((q.y0 || 0) + q.y), yb = q.y0 ? Y(q.y0) : base; g.fillStyle = 'rgba(' + rgbS + ',' + alpha + ')'; g.fillRect(xa, Math.min(ya, yb), Math.max(1, xb - xa), Math.abs(yb - ya)); };
       for (const m of marks) {

@@ -493,7 +493,7 @@ canvas.geo-3d.on { cursor: grabbing; }
 .rw-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 6px 0 8px; overflow-x: auto; overflow-y: hidden; }
 .rw-box { min-width: 0; }
 .rw-mat { display: inline-grid; gap: 3px 4px; padding: 5px 7px; border-inline: 2px solid var(--ink-2); border-radius: 8px; font-variant-numeric: tabular-nums; font-size: .98em; }
-.rw-mat span { min-width: 2em; padding: 3px 5px; text-align: center; border-radius: 5px; white-space: nowrap; }
+.rw-mat > span { min-width: 2em; padding: 3px 5px; text-align: center; border-radius: 5px; white-space: nowrap; }
 .rw-mat .chg { background: var(--accent-soft); color: var(--accent-ink); font-weight: 650; }
 .rw-mat .piv { background: color-mix(in srgb, var(--accent) 17%, transparent); }
 .rw-mat .free { background: color-mix(in srgb, var(--z) 22%, transparent); }
@@ -509,6 +509,15 @@ canvas.geo-3d.on { cursor: grabbing; }
 .rw-read { min-height: 0; }
 .rw-read:empty { display: none; }
 .jd-btns button:disabled { opacity: .45; cursor: default; }
+/* words over a figure's canvas, typeset (jd.js texLayer): a halo of the background keeps them readable over lines */
+.tex-wrap { position: relative; }
+.tex-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.tex-layer > span { position: absolute; left: 0; top: 0; white-space: nowrap; line-height: 1.2; font-size: 12.5px; font-weight: 600; color: var(--ink-3);
+  text-shadow: 0 0 2px var(--halo, var(--bg)), 0 0 2px var(--halo, var(--bg)), 0 0 3px var(--halo, var(--bg)); }
+.tex-layer > span .katex { font-size: 1.1em; }
+.tex-layer > span.tl { font-weight: 400; font-size: 12px; }        /* an axis's name or a chart's title: plain weight */
+.jd-xlab { margin: -4px 0 4px; text-align: center; font-size: 12px; line-height: 1.35; color: var(--ink-3); }
+.jd-xlab[hidden] { display: none; }
 .jd-key .k-ring { border-color: var(--accent); background: none; border-width: 2px; }
 figure.jd figcaption { margin-top: 8px; color: var(--ink-3); font-size: .86em; line-height: 1.45; }
 .doc > figure.jd { max-width: 44rem; }   /* a figure on its own, under a table or a formula */
